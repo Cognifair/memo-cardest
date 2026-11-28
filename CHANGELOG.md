@@ -2,6 +2,16 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v2.7.0 — 2026-11-28
+
+影响面：memo-cardest(SKILL.md, README.md, CHANGELOG.md, version.json, agents/openai.yaml, references/verified-syntax.md, references/quality-and-troubleshooting.md, references/behavioral-evals.md)
+
+### 变更
+
+- 新增已验证语法登记：真实客户端行为优先于 tutuji 社区 FAQ。
+- 普通挖空内嵌 [T#B#...] 样式已验证支持（2026-11-28，7-4/10-1 实卡）；旧规则“必须去掉内层样式”作废。
+- 公式 [E##...] 仍不能嵌进 F#；文档冲突时先做最小样卡，不直接删功能。
+
 ## v2.6.1 — 2026-11-26
 
 影响面：memo-cardest(media_progress.py, scan_progress.py, CHANGELOG.md, version.json)
