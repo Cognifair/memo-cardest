@@ -2,6 +2,16 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v2.7.1 — 2026-11-28
+
+影响面：memo-cardest(SKILL.md, README.md, CHANGELOG.md, version.json, agents/openai.yaml, references/official-update-logs.md, references/verified-syntax.md, scripts/fetch_markji_update_logs.py)
+
+### 新增
+
+- 直接读取官方更新日志：公开接口 /api/v1/system/update_logs，无需登录；抓取脚本 fetch_markji_update_logs.py。
+- 官方 2026.11 明确“支持挖空内文本添加样式（App 5.25+）”，与实卡验证一致。
+- 权威顺序补充官方更新日志，高于 tutuji 社区 FAQ。
+
 ## v2.7.0 — 2026-11-28
 
 影响面：memo-cardest(SKILL.md, README.md, CHANGELOG.md, version.json, agents/openai.yaml, references/verified-syntax.md, references/quality-and-troubleshooting.md, references/behavioral-evals.md)
