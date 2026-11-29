@@ -1,0 +1,27 @@
+name: Memo-Cardest regression
+
+on:
+  pull_request:
+  push:
+    branches: [main, "candidate/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  offline-regression:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install test dependencies
+        run: python -m pip install pytest PyMuPDF pypdf Pillow
+      - name: Run offline regressions
+        run: python -B -m pytest scripts -q

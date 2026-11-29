@@ -451,6 +451,14 @@ def _apply_update(row, target_version):
     return {"id": row["id"], "result": "updated", "version": version, "commit": commit}
 
 
+def host_update_ref(origin):
+    """The Memo-Cardest pilot must never fall back to an unreviewed main."""
+    canonical = origin.rstrip("/").lower().removesuffix(".git")
+    if canonical == "https://github.com/cognifair/memo-cardest":
+        return "refs/heads/stable"
+    return "refs/heads/main"
+
+
 def check_host(host_root):
     """Read-only host check: compare local HEAD with the verified origin branch."""
     root = Path(host_root)
@@ -474,13 +482,16 @@ def check_host(host_root):
     code, local, _ = run_git(root, "rev-parse", "HEAD")
     if code != 0:
         return {"id": "host", "result": "failed", "reason": "head_invalid"}
-    code, remote_out, _ = run_git(root, "ls-remote", "origin", "refs/heads/main")
+    ref = host_update_ref(origin)
+    code, remote_out, _ = run_git(root, "ls-remote", "origin", ref)
     if code != 0:
         return {"id": "host", "result": "failed", "reason": "ls_remote_failed"}
+    if not remote_out and ref == "refs/heads/stable":
+        return {"id": "host", "result": "skipped", "reason": "stable_not_published"}
     remote = ""
     for line in remote_out.splitlines():
         parts = line.split()
-        if len(parts) >= 2 and parts[1] == "refs/heads/main":
+        if len(parts) >= 2 and parts[1] == ref:
             remote = parts[0]
             break
     if len(remote) != 40 or any(c not in "0123456789abcdef" for c in remote.lower()):
@@ -514,7 +525,7 @@ def update_host(host_root):
         identity, current_version = skill_metadata(root / "SKILL.md")
     except (OSError, ValueError):
         return {"id": "host", "result": "failed", "reason": "local_metadata_invalid"}
-    code, _, _ = run_git(root, "fetch", "--no-tags", "origin", "refs/heads/main")
+    code, _, _ = run_git(root, "fetch", "--no-tags", "origin", host_update_ref(origin))
     if code != 0:
         return {"id": "host", "result": "failed", "reason": "fetch_failed"}
     code, target, _ = run_git(root, "rev-parse", "--verify", "FETCH_HEAD^{commit}")

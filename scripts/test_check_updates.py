@@ -402,6 +402,44 @@ class GitUpdateTests(unittest.TestCase):
         with patch.object(m, "run_git", side_effect=fake):
             self.assertEqual(m.check_host(self.checkout)["result"], "up_to_date")
 
+    def test_canonical_host_only_merges_stable_when_main_is_ahead(self):
+        self.git(self.checkout, "remote", "set-url", "origin",
+                 "https://github.com/Cognifair/memo-cardest.git")
+        approved = self.git(self.source, "rev-parse", "HEAD")
+        self.git(self.source, "branch", "stable", approved)
+        self.commit_skill(self.source, "1.2.0")
+        calls = []
+
+        def relay(path, *args):
+            if args[:4] == ("fetch", "--no-tags", "origin", "refs/heads/stable"):
+                calls.append(args[-1])
+                return self.real_run_git(path, "fetch", "--no-tags", str(self.source), args[-1])
+            self.assertNotIn(args[:1], {("fetch",), ("ls-remote",)})
+            return self.real_run_git(path, *args)
+
+        with patch.object(m, "run_git", side_effect=relay):
+            result = m.update_host(self.checkout)
+        self.assertEqual(result["commit"], approved)
+        self.assertEqual(calls, ["refs/heads/stable"])
+
+    def test_canonical_host_missing_stable_does_not_fall_back(self):
+        self.git(self.checkout, "remote", "set-url", "origin",
+                 "https://github.com/Cognifair/memo-cardest.git")
+
+        def relay(path, *args):
+            if args[0] == "ls-remote":
+                self.assertEqual(args, ("ls-remote", "origin", "refs/heads/stable"))
+                return 0, "", ""
+            if args[0] == "fetch":
+                self.assertEqual(args, ("fetch", "--no-tags", "origin", "refs/heads/stable"))
+                return 128, "", ""
+            return self.real_run_git(path, *args)
+
+        with patch.object(m, "run_git", side_effect=relay):
+            self.assertEqual(m.check_host(self.checkout)["reason"], "stable_not_published")
+            self.assertEqual(m.update_host(self.checkout)["reason"], "fetch_failed")
+        self.assertEqual(self.git(self.checkout, "rev-parse", "HEAD"), self.before)
+
 
 class DiscoveryTests(unittest.TestCase):
     def setUp(self):

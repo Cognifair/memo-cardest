@@ -1,6 +1,13 @@
 # 变更记录
 
-遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
+遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。本文件记录版本变更；历史条目不一定对应 Git tag 或 GitHub Release，实际发布记录以仓库的 Tags 和 Releases 为准。
+
+## v3.0.1 — 2026-11-29
+
+影响面：memo-cardest（README、卡面示例、回归 CI、主技能更新器）
+
+- 新增单张 TXT 快速上手、环境依赖说明及客户端卡面示例。
+- 为 PR 和候选版增加无凭证回归；官方仓库的主技能自动更新只追稳定分支。
 
 ## v3.0.0 — 2026-11-29
 
