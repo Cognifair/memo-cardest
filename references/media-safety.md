@@ -1,5 +1,19 @@
 # 媒体安全：DOCX / 图片入卡前的审计
 
+## 主流程执行要求
+
+命中 DOCX 媒体审计时，运行：
+
+```text
+python -B scripts/audit_docx_media.py source.docx --out media_audit.json --assets-dir media_assets
+```
+
+- 判断格式必须看实际 media part 的文件头，不能靠 `w:drawing` / `w:pict`；
+- `wmf` / `emf`、声明类型不一致、外部链接、找不到 media part → `needs_review`，不自动生成 `[Pic#]`；
+- 待审媒体保留原件和段落锚点：确认是标点就还原文本，确认是示意图再转换/重绘；未判明且影响题意的卡暂缓；
+- 不因“图大/空白多/单字符”直接删除或放行，只作为复核信号；
+- 入卡前逐引用跑 `scripts/check_media_refs.py`，要求每个 Pic 能追溯到已接受媒体、原件 hash 和转换后 hash；同一张图可复用，不校验总数相等。
+
 目标是避免“Word 里是标点，卡里变成一张巨大图”，同时不把真正的示意图静默丢掉。
 
 ## P0 原则

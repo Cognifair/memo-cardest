@@ -1,5 +1,17 @@
 # API 上传脚本自动登记与进度（协议 v1）
 
+## 主流程写前门禁
+
+API 上传脚本必须按本协议导入固定模块 `scripts/upload_task.py`。用 `UploadTask` 自动登记任务、绑定会话并记录写请求/回读/重试/结束；优先复用原清单。不另生成通知脚本，不依靠口头报告或自行累计成功数。未知结果保持 uncertain；未接入的旧脚本只能标注兼容检测或进度不可用。**没有接入 `UploadTask` 的 API 写操作，不得声称 Memo Studio 会显示进度；能先接就接，接不上就停下说明“本次卡片操作不会出现在 Studio”，不要把“插件不显示”当成插件故障。**
+
+运行任何自定义 API 写脚本前先检查：
+
+```text
+python -B scripts/check_api_write_script.py <script.py>
+```
+
+退出码 1（裸 `urllib`/`requests` 写请求、没有 `UploadTask`/`begin`）就停下重写，不得先跑再说。
+
 本流程用于卡片 create/update/move；不扩大账户写入授权，不用于把章节、媒体操作计成卡片成功。插件状态投影迁移不在本协议内。
 
 ## 必须接入固定模块

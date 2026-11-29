@@ -2,10 +2,10 @@
 name: memo-cardest
 description: 墨卡大师 Memo-Cardest，把学习材料拆成墨墨记忆卡（Markji），设计题型与正文，经官方 API、TXT 文件或 TXT 加官网 APKG 中转（图片、音频）交付；也处理改卡、牌组、批量删除（DELETE 章）及表格、OCR、卡跳跳、Anki 支线路由。开工先做启动同步。用户说墨卡大师、Memo-Cardest、Memo_Card_Maker、墨墨制卡、墨记制卡，或要求连接墨墨 API、修改牌组卡片时使用。不用于墨墨背单词；仅 OCR 或文档转换使用 memo-mineruocr。
 metadata:
-  version: "2.6.1"
+  version: "2.6.2"
 ---
 
-# 墨卡大师 Memo-Cardest v2.6.1
+# 墨卡大师 Memo-Cardest v2.6.2
 
 **适用于任何墨墨记忆卡写卡、改卡、牌组操作或 API 连接请求**——用户没提技能名也算。开工第一件事是 S0，先同步再动卡片。
 
@@ -64,14 +64,8 @@ metadata:
 
 用户说“合并牌组 / 把两个牌组合并 / 把 A 并到 B”时，先读 [references/merge-decks.md](references/merge-decks.md)，按独立合并流程处理，不走普通制卡的 G1–G4。
 
-- 先只读盘点，运行 `python -B scripts/merge_plan.py ...`；未完成盘点与预览前不写卡。
-- 新牌组由用户先在客户端创建；用询问框的自由输入获取准确牌组名，API GET 验证；同名多个时要求 deck id。**官方 API 不能新建牌组。**
-- 目标问题必须提供“并入其中一个源牌组（由你替我选）”：用户可能不在意并到哪一个。选它时按“牌组名更宽 → 章节/卡片更完整 → 第一个源牌组”判断，并在回复写明 `target_choice` 与理由，不静默选择。
-- 路线只提供：`A` API 直连复制；`C` TXT 导入后用 API 修复链接。纯 TXT 不能修内部链接，不得承诺链接可保留。
-- 图片/音频按原样复制，但先做一张样本；学习进度会丢失，开始前说明。
-- 重复卡、同名章节、目标章节冲突：盘点后询问，不自动去重/改名。
-- **不删除**：不调用删除 API、不建 DELETE 章、不移卡到 DELETE 章。复制并验收后，由用户手动删除源牌组。
-- 报告必须写明：先检查目标牌组的图片/音频/链接/数量，确认后再删源；外部入链未处理时警告断链。
+- **先只读盘点**，未完成预览与确认不写卡。新牌组由用户在客户端创建；用询问框确认目标（须提供「并入其中一个源牌组，由你替我选」），再确认 A/API 或 C/TXT + API 修复路线；冲突另问，不自动去重或改名。
+- 先告知学习进度不保留；含媒体先做样本。**不删除、不建 DELETE 章、不移卡到 DELETE 章**；验收后由用户手动处理源牌组。
 
 ## G1 目标与范围
 
@@ -146,24 +140,12 @@ metadata:
 
 建卡／改正文时必须在变更清单逐项声明材料来源；Word 原题须提供源题图片对账清单，写入前检查原题段落里的所有媒体去向、卡片正反面和选项顺序。只回读卡片或只检查成卡中已有的图片不能替代。TXT 交付同样逐卡调用对账检查。
 
-DOCX 里出现图片、公式对象或符号对象时，先读 [references/media-safety.md](references/media-safety.md)，再运行：
-
-```text
-python -B scripts/audit_docx_media.py source.docx --out media_audit.json --assets-dir media_assets
-```
-
-- 判断格式必须看实际 media part 的文件头，不能靠 `w:drawing` / `w:pict`；
-- `wmf` / `emf`、声明类型不一致、外部链接、找不到 media part → `needs_review`，不自动生成 `[Pic#]`；
-- 待审媒体保留原件和段落锚点：确认是标点就还原文本，确认是示意图再转换/重绘；未判明且影响题意的卡暂缓；
-- 不因“图大/空白多/单字符”直接删除或放行，只作为复核信号；
-- 入卡前逐引用跑 `scripts/check_media_refs.py`，要求每个 Pic 能追溯到已接受媒体、原件 hash 和转换后 hash；同一张图可复用，不校验总数相等。
+命中时先读 [媒体安全与对账](references/media-safety.md)，执行 DOCX 审计及逐引用校验。未接受的媒体不生成 `[Pic#]`；未判明且影响题意的卡暂缓。
 
 ## G1.4.3 微信公众号文章（仅用户提供 URL / 保存的 HTML 时）
 
-- 来源是 `mp.weixin.qq.com` 文章或用户保存的 article.html 时，先读 [references/wechat-source.md](references/wechat-source.md)，运行 `python -B scripts/fetch_wechat_article.py --url … --out … --download-images`；抓取失败就让用户保存 HTML，不伪造正文。
-- 正文取 `#js_content`，图片优先 `data-src`，按 URL/hash 去重；图片默认 `needs_review`，不自动生成 `[Pic#]`。
-- 索引文章先列 `sub_links` 数量和标题，确认抓取范围后再逐篇抓；不默认全抓，不绕过登录/付费墙/验证码。
-- 抓取后仍按 G1 章节确认、G1.5 表格审查、图片待审和写入授权执行；公众号来源不跳过这些门禁。
+- 收到 `mp.weixin.qq.com` 文章或用户保存的 `article.html`，先读 [公众号材料流程](references/wechat-source.md)。抓取失败请用户保存 HTML；不伪造正文，不绕过登录、付费墙或验证码。
+- 索引文章先列子文并确认范围再逐篇抓；图片待审，仍须走章节确认、表格审查和写入授权。
 
 ## G1.5 开局表格审查（强制，早于 G2）
 
@@ -205,35 +187,11 @@ python -B scripts/audit_docx_media.py source.docx --out media_audit.json --asset
 
 ## G3.5 公式卡检查（强制）
 
-本次卡片含 `[E##...]` 公式时，交付前读取 [references/formula-cards.md](references/formula-cards.md)，并运行：
-
-```text
-python -B scripts/check_formulas.py cards.json
-```
-
-- 公式先占位再解析，避免标题/编号/分段把公式切断；
-- **纯公式行整行只放一个 `[E##...]`**，不要拆成多个片段；行内公式保留在句子中，不能把整句中文包进公式；公式+中文说明时，中文放公式外；
-- `$...$`、`\(...\)`、`\[...\]` 统一转成 `[E##...]`，不要在公式内外混用；
-- 修复必须作用于标题、items、要点、易错、答案和备注全部字段；
-- 检查最终要提交的正文：默认排版产物取 `content_wrapped`；自定义字段先映射为 `content`。同一份正文用于 API 写入或 TXT 导出。含挖空的公式条件中，若数学部分用半角左括号、文字部分用全角右括号，改为成对的半角或全角括号；同组跨片段本身不判错，不全局替换中文标点；按完整条件或推导步骤分行。长式接在文字后面时标记窄屏预览，不按源码长度判错。
-- 有公式嵌套、命令或显示投诉时，再运行 `python -B scripts/check_render.py cards.json --katex <已有 node_modules/katex 的父目录>`。静态错误先处理；KaTeX 失败定位到卡和块；运行环境不可用记未测。回读、KaTeX、网页及手机预览分别记录。
-- 退出码 1 时先处理可疑项；没有原图证据的公式标“待核对”，不猜补；
-- 含挖空时重点检查 `nested_formula_in_cloze`、`cloze_leak_outside`、`nested_cloze_allowbreak`：F# 内不能嵌 E##，答案内容不能漏在 F# 外；
-- 脚本通过不等于渲染正确，公式卡仍要在 Markji 客户端抽查分式、上下标、积分和希腊字母。
-- 需要“整行包裹 + 换行”时，用 `scripts/wrap_formula_lines.py` 默认 `--mode v13` 生成 `content_wrapped`；v1.3 结构是 `[E##[F#n#块]\allowbreak[F#n#块]...]`，`\allowbreak` 必须在 F# 标签之间的公式顶层，不能塞进单个 F# 内部。
-- 公式内部自定义颜色用 `\textcolor{#RRGGBB}{...}`，只使用 [references/formula-colors.md](references/formula-colors.md) 的语义色，一条公式最多一个强调色；`\textcolor` 属于 KaTeX 能力，必须按目标客户端抽查，未验证的端不声称支持。
+含 `[E##...]` 时，交付前先读 [公式卡检查](references/formula-cards.md)，用 `scripts/check_formulas.py` 检查最终提交正文。失败先处理，无原图证据标待核对；有嵌套、命令或显示投诉追加渲染检查。静态检查不代替客户端抽查，未测如实标记。
 
 ## G4 验收与交付
 
-API 上传脚本必须读取 [references/upload-progress.md](references/upload-progress.md)，导入固定模块 `scripts/upload_task.py`。用 `UploadTask` 自动登记任务、绑定会话并记录写请求/回读/重试/结束；优先复用原清单。不另生成通知脚本，不依靠口头报告或自行累计成功数。未知结果保持 uncertain；未接入的旧脚本只能标注兼容检测或进度不可用。**没有接入 `UploadTask` 的 API 写操作，不得声称 Memo Studio 会显示进度；能先接就接，接不上就停下说明“本次卡片操作不会出现在 Studio”，不要把“插件不显示”当成插件故障。**
-
-运行任何自定义 API 写脚本前先检查：
-
-```text
-python -B scripts/check_api_write_script.py <script.py>
-```
-
-退出码 1（裸 `urllib`/`requests` 写请求、没有 `UploadTask`/`begin`）就停下重写，不得先跑再说。
+API 创建、修改或移动卡片前先读 [上传进度协议](references/upload-progress.md)，接入 `UploadTask`（登记、begin、记录写入与独立回读）。接不上就停下说明进度不可用，不先写。任何自定义 API 写脚本须先过 `scripts/check_api_write_script.py`，不通过就停下重写。
 
 交付前读取 [references/quality-and-troubleshooting.md](references/quality-and-troubleshooting.md) 的「发布前检查」并逐条核对；遇到语法或渲染异常时，再读取「根据症状排障」。回复里带勾选结果；未过项标「待验证」，不得写成已完成。
 - API 卡片创建/修改/移动：执行前读取 [references/change-journal.md](references/change-journal.md)，用本地脚本统一记录变更清单与逐项状态；每次写入后独立 GET，归一化字段后运行比对。其余 API 操作沿用原验收；数量、顺序与客户端预览仍需单独核对。写响应不确定先只读核查，禁止盲目重发；脚本不发请求、不自动续跑。

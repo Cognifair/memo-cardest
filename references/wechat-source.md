@@ -1,5 +1,12 @@
 # 微信公众号文章作为材料
 
+## 主流程执行要求
+
+- 来源是 `mp.weixin.qq.com` 文章或用户保存的 article.html 时，运行 `python -B scripts/fetch_wechat_article.py --url … --out … --download-images`；抓取失败就让用户保存 HTML，不伪造正文。
+- 正文取 `#js_content`，图片优先 `data-src`，按 URL/hash 去重；图片默认 `needs_review`，不自动生成 `[Pic#]`。
+- 索引文章先列 `sub_links` 数量和标题，确认抓取范围后再逐篇抓；不默认全抓，不绕过登录/付费墙/验证码。
+- 抓取后仍按 G1 章节确认、G1.5 表格审查、图片待审和写入授权执行；公众号来源不跳过这些门禁。
+
 支持两种输入：
 
 ```text

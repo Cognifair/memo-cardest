@@ -2,6 +2,13 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v2.6.2 — 2026-11-29
+
+影响面：memo-cardest(SKILL.md, references/behavioral-evals.md, references/formula-cards.md, references/media-safety.md, references/merge-decks.md, references/upload-progress.md, references/wechat-source.md, CHANGELOG.md, 版本元数据)
+
+- 缩短技能入口约 14%，牌组合并、Word 媒体审计、公众号、公式和 API 上传细节按需读取。
+- 保留现有提问、等待确认和写入授权规则，补充单张 TXT、批量 TXT 和含图 API 的流程回归场景。
+
 ## v2.6.1 — 2026-11-26
 
 影响面：memo-cardest(media_progress.py, scan_progress.py, CHANGELOG.md, version.json)
