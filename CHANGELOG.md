@@ -2,6 +2,16 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v2.8.0 — 2026-11-29
+
+影响面：memo-cardest(SKILL.md, README.md, CHANGELOG.md, version.json, agents/openai.yaml, references/upload-progress.md, scripts/upload_task.py, scripts/repair_upload_identity.py)
+
+### 修复
+
+- identity digest 覆盖 source_material，避免 Python/JS 定义不一致导致全部任务显示“实时进度不可用”。
+- 新增 UploadTask.refresh_identity()，媒体 fid 替换后、snapshot 前刷新。
+- 新增 repair_upload_identity.py：仅对 completed/aborted 任务做 dry-run/备份修复。
+
 ## v2.7.1 — 2026-11-28
 
 影响面：memo-cardest(SKILL.md, README.md, CHANGELOG.md, version.json, agents/openai.yaml, references/official-update-logs.md, references/verified-syntax.md, scripts/fetch_markji_update_logs.py)

@@ -147,6 +147,38 @@ updated_at / pid
 - 30 秒无更新视为过期，插件不再显示；
 - 不得用媒体进度冒充卡片完成数。
 
+## identity digest 与媒体替换
+
+`UploadTask` 的 `identity_digest` 必须覆盖 `source_material`：
+
+```python
+item_identity = {
+  "key": ...,
+  "operation": ...,
+  "expected": ...,
+  "source_material": ...
+}
+```
+
+Python 与岛插件必须使用同一份 identity 定义；只改单侧会让所有带 `source_material` 的任务被判定为 `root_identity_changed`，表现是“实时进度不可用”。
+
+媒体阶段替换 `{fid_...}` 后，journal 正文会变。如果 `UploadTask` 已经打开：
+
+```python
+task.refresh_identity()
+```
+
+必须在 `snapshot()` / 写卡前调用。不要对换掉的 journal 用它。
+
+已完成/中止任务如果只是 journal 定稿导致 digest 漂移，可先 dry-run：
+
+```bash
+python -B scripts/repair_upload_identity.py --session session-... 
+python -B scripts/repair_upload_identity.py --session session-... --apply
+```
+
+脚本只改 registry 的 `identity_digest`，不动 journal，并保留 `.bak-identity-*` 备份；不会处理 running 任务。
+
 ## 写脚本前置检查
 
 运行任何自定义 API 写脚本前：

@@ -134,7 +134,7 @@ class UploadTask:
     @classmethod
     def open(cls, journal, *, session_id=None, task_uuid=None, registry=None,
              rebind=False, authorize_successor_retry=False, execution=None,
-             allow_custom_registry=False):
+             allow_custom_registry=False, repair_identity=False):
         self = cls()
         self.journal = Path(journal).resolve(strict=True)
         first = cj.validate_journal(cj.read_json(self.journal))
@@ -173,7 +173,10 @@ class UploadTask:
                 paths = record["journals"]
                 cj.require(isinstance(paths, list) and paths and len(paths) <= 64, "invalid_registration")
                 journals = [cj.validate_journal(cj.read_json(p)) for p in paths]
-                cj.require(identity_digest(journals[0]) == record["identity_digest"], "root_identity_changed")
+                current_digest = identity_digest(journals[0])
+                if current_digest != record["identity_digest"]:
+                    cj.require(repair_identity, "root_identity_changed")
+                    record["identity_digest"] = current_digest
                 if str(self.journal) not in paths:
                     previous = combine(journals)
                     old = {i["key"]: i for i in previous["items"]}
@@ -245,6 +248,19 @@ class UploadTask:
                 raise
             self._persist()
             return result
+
+    def refresh_identity(self):
+        """Recompute the registration digest after a legitimate journal edit.
+
+        Media substitution changes expected.content after the task was opened.
+        Call this once the journal is final, before snapshot/write. Never use it
+        to bless a different task or a replaced journal.
+        """
+        with self._mutex:
+            journals = [cj.validate_journal(cj.read_json(p)) for p in self.record["journals"]]
+            cj.require(str(self.journal) == self.record["journals"][-1], "superseded_journal")
+            self.record["identity_digest"] = identity_digest(journals[0])
+            self._persist(strict=True)
 
     def snapshot(self):
         journals = [cj.validate_journal(cj.read_json(p)) for p in self.record["journals"]]

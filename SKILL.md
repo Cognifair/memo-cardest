@@ -2,10 +2,10 @@
 name: memo-cardest
 description: 墨卡大师 Memo-Cardest，把学习材料拆成墨墨记忆卡（Markji），设计题型与正文，经官方 API、TXT 文件或 TXT 加官网 APKG 中转（图片、音频）交付；也处理改卡、牌组、批量删除（DELETE 章）及表格、OCR、卡跳跳、Anki 支线路由。开工先做启动同步。用户说墨卡大师、Memo-Cardest、Memo_Card_Maker、墨墨制卡、墨记制卡，或要求连接墨墨 API、修改牌组卡片时使用。不用于墨墨背单词；仅 OCR 或文档转换使用 memo-mineruocr。
 metadata:
-  version: "2.7.1"
+  version: "2.8.0"
 ---
 
-# 墨卡大师 Memo-Cardest v2.7.1
+# 墨卡大师 Memo-Cardest v2.8.0
 
 **适用于任何墨墨记忆卡写卡、改卡、牌组操作或 API 连接请求**——用户没提技能名也算。开工第一件事是 S0，先同步再动卡片。
 
@@ -189,6 +189,8 @@ python -B scripts/audit_docx_media.py source.docx --out media_audit.json --asset
 
 ## G3 制卡设计
 
+普通本地 TXT 路线：在任何批量生成或排版前，按 [逐卡视觉验收](references/txt-visual-gate.md) 从来源独立保存卡片预期清单。不得从最终稿反推清单。
+
 制作前按题型读 `memo-designer` 的对应卡片规范：
 - 单词卡 → `memo-designer/card/word.md` + `templates/word.txt`
 - 选择题 → `memo-designer/card/choice.md` + `templates/choice.txt`
@@ -224,6 +226,8 @@ python -B scripts/check_formulas.py cards.json
 - 公式内部自定义颜色用 `\textcolor{#RRGGBB}{...}`，只使用 [references/formula-colors.md](references/formula-colors.md) 的语义色，一条公式最多一个强调色；`\textcolor` 属于 KaTeX 能力，必须按目标客户端抽查，未验证的端不声称支持。
 
 ## G4 验收与交付
+
+**普通 TXT 成品硬门禁**：Memo-TXT finalize 后，先按 [逐卡视觉验收](references/txt-visual-gate.md) 全量取证、逐卡看所有分段、对照源材料并通过 `verify`，再交付该哈希的 TXT。发现自身错误必须保存反馈 Markdown，修后重截复验。自动预检、截图生成、仅看异常卡或未支持的本地渲染都不能放行；未通过只按草稿／待复核交接。不改变 API 或官网媒体流程，也不等于客户端已验。
 
 API 上传脚本必须读取 [references/upload-progress.md](references/upload-progress.md)，导入固定模块 `scripts/upload_task.py`。用 `UploadTask` 自动登记任务、绑定会话并记录写请求/回读/重试/结束；优先复用原清单。不另生成通知脚本，不依靠口头报告或自行累计成功数。未知结果保持 uncertain；未接入的旧脚本只能标注兼容检测或进度不可用。**没有接入 `UploadTask` 的 API 写操作，不得声称 Memo Studio 会显示进度；能先接就接，接不上就停下说明“本次卡片操作不会出现在 Studio”，不要把“插件不显示”当成插件故障。**
 
