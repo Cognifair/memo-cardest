@@ -134,7 +134,7 @@ class UploadTask:
     @classmethod
     def open(cls, journal, *, session_id=None, task_uuid=None, registry=None,
              rebind=False, authorize_successor_retry=False, execution=None,
-             allow_custom_registry=False):
+             allow_custom_registry=False, repair_identity=False):
         self = cls()
         self.journal = Path(journal).resolve(strict=True)
         first = cj.validate_journal(cj.read_json(self.journal))
@@ -173,7 +173,10 @@ class UploadTask:
                 paths = record["journals"]
                 cj.require(isinstance(paths, list) and paths and len(paths) <= 64, "invalid_registration")
                 journals = [cj.validate_journal(cj.read_json(p)) for p in paths]
-                cj.require(identity_digest(journals[0]) == record["identity_digest"], "root_identity_changed")
+                current_digest = identity_digest(journals[0])
+                if current_digest != record["identity_digest"]:
+                    cj.require(repair_identity, "root_identity_changed")
+                    record["identity_digest"] = current_digest
                 if str(self.journal) not in paths:
                     previous = combine(journals)
                     old = {i["key"]: i for i in previous["items"]}
@@ -246,6 +249,19 @@ class UploadTask:
             self._persist()
             return result
 
+    def refresh_identity(self):
+        """Recompute the registration digest after a legitimate journal edit.
+
+        Media substitution changes expected.content after the task was opened.
+        Call this once the journal is final, before snapshot/write. Never use it
+        to bless a different task or a replaced journal.
+        """
+        with self._mutex:
+            journals = [cj.validate_journal(cj.read_json(p)) for p in self.record["journals"]]
+            cj.require(str(self.journal) == self.record["journals"][-1], "superseded_journal")
+            self.record["identity_digest"] = identity_digest(journals[0])
+            self._persist(strict=True)
+
     def snapshot(self):
         journals = [cj.validate_journal(cj.read_json(p)) for p in self.record["journals"]]
         cj.require(identity_digest(journals[0]) == self.record["identity_digest"], "root_identity_changed")
@@ -267,11 +283,22 @@ class UploadTask:
             self._mutate("reject", key)
         return outcome
 
-    def verify(self, key, fetch_snapshot):
+    def verify(self, key, fetch_snapshot, *, visual_snapshots=None):
         # Independent API GET callback, never the POST response or expected data.
-        actual = fetch_snapshot()
+        dest = Path(visual_snapshots).resolve() if visual_snapshots is not None else None
+        if dest is not None:
+            cj.require(dest not in (self.journal, self.path), "visual_snapshots_overlaps_journal")
+        actual = cj.snapshot(fetch_snapshot())
         result = self._mutate("verify", key, actual=actual)
-        return next(i["status"] for i in result["items"] if i["key"] == key)
+        item = next(i for i in result["items"] if i["key"] == key)
+        if dest is not None and item["operation"] in ("create", "update"):
+            with cj.locked(dest):
+                data = cj.read_json(dest) if dest.exists() else {"schema": 1, "cards": {}}
+                cj.keys(data, ("schema", "cards"))
+                cj.require(data["schema"] == 1 and isinstance(data["cards"], dict), "invalid_visual_snapshots")
+                data["cards"][key] = actual
+                cj.save(dest, data)
+        return item["status"]
 
     def retry_rejected(self, key, send, classify, *, authorized=False,
                        max_retries=0, retry_after_seconds=0):

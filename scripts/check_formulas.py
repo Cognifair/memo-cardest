@@ -13,10 +13,10 @@ import re
 import sys
 from pathlib import Path
 
+from check_render import blocks, inspect as inspect_render, parts
+
 CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩"
 CLOZE = re.compile(r"\[F#\d+#[^\]]*\]")
-FORMULA = re.compile(r"\[E##(.*?)\]", re.S)
-UNCLOSED = re.compile(r"\[E##[^\]]*$", re.S)
 TRAILING_OPERATOR = re.compile(r"[+\-*/=<>]\s*$")
 TEXTCOLOR = re.compile(r"\\textcolor\{([^}]*)\}")
 HEX6 = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -46,11 +46,11 @@ def brace_balance(formula: str) -> bool:
     return depth == 0
 
 
-def inspect_card(card: dict, index: int) -> list[dict]:
+def inspect_card(card: dict, index: int, warnings=None) -> list[dict]:
     key = card.get("key") or card.get("num") or f"#{index + 1}"
     issues = []
 
-    for field in ("title", "content"):
+    for field in ("title", "content_wrapped" if "content_wrapped" in card else "content"):
         text = card.get(field)
         if not isinstance(text, str):
             continue
@@ -78,11 +78,17 @@ def inspect_card(card: dict, index: int) -> list[dict]:
                     issues.append({"key": key, "field": field,
                                    "kind": "cloze_leak_outside",
                                    "snippet": cleaned[:180]})
-        if UNCLOSED.search(text):
-            issues.append({"key": key, "field": field, "kind": "unclosed_formula",
-                           "snippet": text[:180]})
-        formulas = FORMULA.findall(text)
-        for formula in formulas:
+        errors, notices, _ = inspect_render(text, key, field)
+        for issue in errors:
+            if issue["kind"] == "unclosed_block":
+                issue["kind"] = "unclosed_formula"
+            issues.append(issue)
+        if warnings is not None:
+            warnings.extend(notices)
+        for block, closed in blocks(text):
+            if not closed:
+                continue
+            formula = "".join(v for _, v in parts(block))
             raw = formula.strip()
             if not raw:
                 issues.append({"key": key, "field": field, "kind": "empty_formula"})
@@ -117,18 +123,18 @@ def main(argv=None) -> int:
     if not isinstance(cards, list):
         raise ValueError("cards JSON must be an array or contain a cards array")
 
-    issues = []
+    issues, warnings = [], []
     for index, card in enumerate(cards):
         if isinstance(card, dict):
-            issues.extend(inspect_card(card, index))
+            issues.extend(inspect_card(card, index, warnings))
 
     result = {"input": str(path), "cards": len(cards), "issues": issues,
-              "ok": not issues}
+              "warnings": warnings, "ok": not issues}
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         print(f"cards: {len(cards)} · issues: {len(issues)}")
-        for issue in issues:
+        for issue in issues + warnings:
             detail = issue.get("reason") or issue.get("formula") or issue.get("snippet") or ""
             print(f"- {issue['key']} [{issue['field']}] {issue['kind']}: {detail}")
     return 0 if not issues else 1

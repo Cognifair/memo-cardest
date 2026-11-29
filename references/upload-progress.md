@@ -33,7 +33,7 @@ with UploadTask.open(journal_path, execution=adapter.execution_plan) as task:
 
 实际使用参考完整示例，它会用 receipt 后的清单条目及绑定 ID 调用 GET。适配器的 `classify(response)` 返回 `WriteResult('confirmed', real_card_id)`、`WriteResult('rejected')` 或 `WriteResult('uncertain')`。不能仅凭一个任意 HTTP 状态码认定未发生写入；超时、返回丢失、无法解析成功响应、含义不明的 5xx 都不能标明确拒绝。回读失败保留 written/uncertain，不标 verified。
 
-`begin` 必须成功落盘后才调用 send。固定模块不发 HTTP、不读取凭证、不猜 API 字段；回读回调必须实际发起独立 GET，不能返回预期内容、缓存或 POST 响应。章节 GET 如需要 `with_cards=true`，适配器必须显式携带并核验返回的成员关系；缺少列表要报错，不能填假快照。
+`begin` 必须成功落盘后才调用 send。固定模块不发 HTTP、不读取凭证、不猜 API 字段；回读回调必须实际发起独立 GET，不能返回预期内容、缓存或 POST 响应。章节 GET 如需要 `with_cards=true`，适配器必须显式携带并核验返回的成员关系；缺少列表要报错，不能填假快照。创建／修改正文时，为 `task.verify(..., visual_snapshots=path)` 指定任务内独立文件，保存同一次 GET 供 [API 视觉验收](api-visual-gate.md)；快照保存失败，只重做 GET 补证，不重复发写请求。
 
 ## 登记和恢复
 
@@ -158,6 +158,38 @@ updated_at / pid
 - 全部完成或切入卡片 journal 时 `close()`；
 - 30 秒无更新视为过期，插件不再显示；
 - 不得用媒体进度冒充卡片完成数。
+
+## identity digest 与媒体替换
+
+`UploadTask` 的 `identity_digest` 必须覆盖 `source_material`：
+
+```python
+item_identity = {
+  "key": ...,
+  "operation": ...,
+  "expected": ...,
+  "source_material": ...
+}
+```
+
+Python 与岛插件必须使用同一份 identity 定义；只改单侧会让所有带 `source_material` 的任务被判定为 `root_identity_changed`，表现是“实时进度不可用”。
+
+媒体阶段替换 `{fid_...}` 后，journal 正文会变。如果 `UploadTask` 已经打开：
+
+```python
+task.refresh_identity()
+```
+
+必须在 `snapshot()` / 写卡前调用。不要对换掉的 journal 用它。
+
+已完成/中止任务如果只是 journal 定稿导致 digest 漂移，可先 dry-run：
+
+```bash
+python -B scripts/repair_upload_identity.py --session session-...
+python -B scripts/repair_upload_identity.py --session session-... --apply
+```
+
+脚本只改 registry 的 `identity_digest`，不动 journal，并保留 `.bak-identity-*` 备份；不会处理 running 任务。
 
 ## 写脚本前置检查
 

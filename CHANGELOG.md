@@ -2,6 +2,61 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v3.0.0 — 2026-11-29
+
+影响面：memo-cardest（SKILL.md、README.md、逐卡验收参考、截图 CLI、API 回读与门禁脚本及测试）
+
+- 普通 TXT：基于最终文件逐卡看图；改稿后旧截图不能用于交付。
+- OpenAPI 创建／改卡：用独立 GET 回读的正文取证，区分写入一致与视觉验收；修复后覆盖原批次全部卡。发现自身错误保留修复前后的证据与反馈 Markdown。
+- 技能自带截图 CLI，可单卡、全量或仅截异常；不分发官网资源。Windows 上使用经验证的官网 Web 卡面，未支持的内容或线上媒体不算通过。此版本的本地视觉门禁不等于已在手机或已登录官网验收。
+
+## v2.8.2 — 2026-11-29
+
+影响面：memo-cardest(change_journal.py, CHANGELOG.md, version.json)
+
+### 修复
+
+- change_journal.save() 对 Windows 上 os.replace 的瞬时 PermissionError 重试，避免批量写卡中途退出。
+
+## v2.8.1 — 2026-11-29
+
+影响面：memo-cardest(SKILL.md, README.md, CHANGELOG.md, version.json, agents/openai.yaml, references/long-running-scripts.md, references/behavioral-evals.md, scripts/single_instance.py)
+
+### 新增
+
+- 长任务脚本约定：OS 单实例锁、启动首行、心跳、重跑前查进程；--limit 不是并行许可。
+- single_instance.py 跨平台文件锁；新增行为评测 AE。
+
+## v2.8.0 — 2026-11-29
+
+影响面：memo-cardest(SKILL.md, README.md, CHANGELOG.md, version.json, agents/openai.yaml, references/upload-progress.md, scripts/upload_task.py, scripts/repair_upload_identity.py)
+
+### 修复
+
+- identity digest 覆盖 source_material，避免 Python/JS 定义不一致导致全部任务显示“实时进度不可用”。
+- 新增 UploadTask.refresh_identity()，媒体 fid 替换后、snapshot 前刷新。
+- 新增 repair_upload_identity.py：仅对 completed/aborted 任务做 dry-run/备份修复。
+
+## v2.7.1 — 2026-11-28
+
+影响面：memo-cardest(SKILL.md, README.md, CHANGELOG.md, version.json, agents/openai.yaml, references/official-update-logs.md, references/verified-syntax.md, scripts/fetch_markji_update_logs.py)
+
+### 新增
+
+- 直接读取官方更新日志：公开接口 /api/v1/system/update_logs，无需登录；抓取脚本 fetch_markji_update_logs.py。
+- 官方 2026.11 明确“支持挖空内文本添加样式（App 5.25+）”，与实卡验证一致。
+- 权威顺序补充官方更新日志，高于 tutuji 社区 FAQ。
+
+## v2.7.0 — 2026-11-28
+
+影响面：memo-cardest(SKILL.md, README.md, CHANGELOG.md, version.json, agents/openai.yaml, references/verified-syntax.md, references/quality-and-troubleshooting.md, references/behavioral-evals.md)
+
+### 变更
+
+- 新增已验证语法登记：真实客户端行为优先于 tutuji 社区 FAQ。
+- 普通挖空内嵌 [T#B#...] 样式已验证支持（2026-11-28，7-4/10-1 实卡）；旧规则“必须去掉内层样式”作废。
+- 公式 [E##...] 仍不能嵌进 F#；文档冲突时先做最小样卡，不直接删功能。
+
 ## v2.6.2 — 2026-11-29
 
 影响面：memo-cardest(SKILL.md, references/behavioral-evals.md, references/formula-cards.md, references/media-safety.md, references/merge-decks.md, references/upload-progress.md, references/wechat-source.md, CHANGELOG.md, 版本元数据)

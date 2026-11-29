@@ -1,4 +1,4 @@
-# 墨卡大师 Memo-Cardest v2.6.2
+# 墨卡大师 Memo-Cardest v2.8.2
 
 [![License: MIT](https://img.shields.io/github/license/Cognifair/memo-cardest?color=2f6f4f&label=license)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4b5563)
@@ -13,6 +13,10 @@
 它不复刻「手写一张好卡」这件事。Anki 社区那种卡——题面聚焦、只引导一个答案、难度落在合意困难那一段——是人的判断，不是模型的判断。所以这里换了个做法：**你把标准做进一张样卡，它负责把标准复制到剩下的每一张上。**
 
 ## 能做什么（直接这样说）
+
+**逐卡视觉验收**：普通 TXT 用最终稿取证；OpenAPI 创建／改卡用独立 GET 回读的正文取证。AI 逐张看 PNG，发现问题后只修受影响的卡，再核对新截图和回执。卡面来自经核验的墨墨官网 Web 组件，不等于已在手机或已登录官网验收。
+
+当前截图环境为 Windows、Node.js 24+、Chrome、curl、Python 和 Memo-TXT。截图工具随技能安装；官网公开渲染资源在运行时获取，不随仓库分发。无可用渲染器或媒体尚未解析时标「未验」，不把自动检查或 API 回读一致当作视觉通过。详见 [TXT](references/txt-visual-gate.md) 和 [API](references/api-visual-gate.md)。
 
 | 你想做什么 | 直接说 | 谁执行 |
 |---|---|---|

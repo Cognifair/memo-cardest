@@ -8,13 +8,13 @@ definite rejection. No independent progress counter or notifier is needed.
 from upload_task import UploadTask
 
 
-def upload(journal_path, adapter, *, task_uuid=None, session_id=None):
+def upload(journal_path, adapter, *, task_uuid=None, session_id=None, visual_snapshots=None):
     """Default: no automatic write retries. A new script must use this flow."""
     with UploadTask.open(journal_path, task_uuid=task_uuid, session_id=session_id,
                          execution=adapter.execution_plan) as task:
         for item in task.snapshot()["items"]:
             key = item["key"]
-            if item["status"] == "verified":
+            if item["status"] == "verified" and (visual_snapshots is None or item["operation"] == "move"):
                 continue
             if item["status"] == "planned":
                 result = task.execute_write(key, lambda: adapter.send(item), adapter.classify)
@@ -28,7 +28,7 @@ def upload(journal_path, adapter, *, task_uuid=None, session_id=None):
             # The callback must issue an independent GET, not reuse POST data.
             # If using a chapter endpoint, request card inclusion explicitly and
             # derive chapter membership from the actual response, never expected.
-            status = task.verify(key, lambda: adapter.fetch_snapshot(current))
+            status = task.verify(key, lambda: adapter.fetch_snapshot(current), visual_snapshots=visual_snapshots)
             if status != "verified":
                 break
         return task.finish()

@@ -17,6 +17,41 @@ class FormulaCheckerTests(unittest.TestCase):
             return subprocess.run([sys.executable, "-B", str(SCRIPT), str(path)],
                                   capture_output=True, text=True)
 
+    def test_final_payload_and_render_boundaries(self):
+        good = r"[E##[F#1#x\in(0,1\rbrack]] [E##\intop_0^1 f(x)]"
+        self.assertEqual(self.run_cards([{"content": "old", "content_wrapped": good}]).returncode, 0)
+        result = self.run_cards([{"content": good, "content_wrapped": r"[E##[F#1#a]\allowbreak[F#1#\rbrackv(t)]]"}])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("glued_command", result.stdout)
+        self.assertIn("content_wrapped", result.stdout)
+
+    def test_render_includes_plain_block_and_unmasked_math(self):
+        from check_render import inspect
+        src = r"[E##q\rbrackv] [E##z+[F#2#q]\allowbreak[F#2#r]]"
+        errors, _, samples = inspect(src, "demo", "content")
+        self.assertEqual([e["kind"] for e in errors], ["glued_command"])
+        self.assertEqual([s["tex"] for s in samples], [r"q\rbrackv",r"z+q\allowbreak r"])
+
+    def test_split_condition_and_legal_interval(self):
+        from check_render import inspect
+        bad = r"[E##[F#1#x(a>0]\allowbreak [F#1#\text{时）}]]"
+        self.assertEqual([e["kind"] for e in inspect(bad, "demo", "content")[0]],
+                         ["chunk_paren_imbalance"])
+        good = r"[E##[F#1#x\in(0,1\rbrack]\allowbreak [F#1#\text{说明）}]]"
+        self.assertFalse(inspect(good, "demo", "content")[0])
+
+    def test_mobile_condition_matrix(self):
+        from check_render import inspect
+        for opening, closing, split, bad in [
+            ("(", "）", True, True), ("(", ")", True, False),
+            ("(", "）", False, True), ("(", ")", False, False),
+            ("（", "）", False, False),
+        ]:
+            with self.subTest(opening=opening, closing=closing, split=split):
+                join = r"]\allowbreak [F#1#" if split else ""
+                src = "[E##[F#1#v(t)" + opening + "t>0" + join + r"\text{时" + closing + "}]]"
+                self.assertEqual(bool(inspect(src, "demo", "content")[0]), bad)
+
     def test_clean_formula(self):
         result = self.run_cards([{
             "key": "B-1-1",
