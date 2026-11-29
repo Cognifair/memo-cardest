@@ -24,4 +24,6 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install pytest PyMuPDF pypdf Pillow
       - name: Run offline regressions
+        env:
+          PYTHONUTF8: "1"
         run: python -B -m pytest scripts -q
