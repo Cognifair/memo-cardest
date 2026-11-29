@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import time
 
 
 SCHEMA_VERSION = 1
@@ -173,7 +174,16 @@ def save(path, journal):
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temp, path)
+        last = None
+        for attempt in range(10):
+            try:
+                os.replace(temp, path)
+                break
+            except PermissionError as error:
+                last = error
+                time.sleep(0.02 * (attempt + 1))
+        else:
+            raise last
     finally:
         if os.path.exists(temp):
             os.unlink(temp)

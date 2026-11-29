@@ -2,6 +2,14 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v2.8.2 — 2026-11-29
+
+影响面：memo-cardest(change_journal.py, CHANGELOG.md, version.json)
+
+### 修复
+
+- change_journal.save() 对 Windows 上 os.replace 的瞬时 PermissionError 重试，避免批量写卡中途退出。
+
 ## v2.8.1 — 2026-11-29
 
 影响面：memo-cardest(SKILL.md, README.md, CHANGELOG.md, version.json, agents/openai.yaml, references/long-running-scripts.md, references/behavioral-evals.md, scripts/single_instance.py)
