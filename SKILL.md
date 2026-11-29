@@ -2,10 +2,10 @@
 name: memo-cardest
 description: 墨卡大师 Memo-Cardest，把学习材料拆成墨墨记忆卡（Markji），设计题型与正文，经官方 API、TXT 文件或 TXT 加官网 APKG 中转（图片、音频）交付；也处理改卡、牌组、批量删除（DELETE 章）及表格、OCR、卡跳跳、Anki 支线路由。开工先做启动同步。用户说墨卡大师、Memo-Cardest、Memo_Card_Maker、墨墨制卡、墨记制卡，或要求连接墨墨 API、修改牌组卡片时使用。不用于墨墨背单词；仅 OCR 或文档转换使用 memo-mineruocr。
 metadata:
-  version: "2.8.0"
+  version: "2.8.1"
 ---
 
-# 墨卡大师 Memo-Cardest v2.8.0
+# 墨卡大师 Memo-Cardest v2.8.1
 
 **适用于任何墨墨记忆卡写卡、改卡、牌组操作或 API 连接请求**——用户没提技能名也算。开工第一件事是 S0，先同步再动卡片。
 
@@ -230,6 +230,13 @@ python -B scripts/check_formulas.py cards.json
 **普通 TXT 成品硬门禁**：Memo-TXT finalize 后，先按 [逐卡视觉验收](references/txt-visual-gate.md) 全量取证、逐卡看所有分段、对照源材料并通过 `verify`，再交付该哈希的 TXT。发现自身错误必须保存反馈 Markdown，修后重截复验。自动预检、截图生成、仅看异常卡或未支持的本地渲染都不能放行；未通过只按草稿／待复核交接。不改变 API 或官网媒体流程，也不等于客户端已验。
 
 API 上传脚本必须读取 [references/upload-progress.md](references/upload-progress.md)，导入固定模块 `scripts/upload_task.py`。用 `UploadTask` 自动登记任务、绑定会话并记录写请求/回读/重试/结束；优先复用原清单。不另生成通知脚本，不依靠口头报告或自行累计成功数。未知结果保持 uncertain；未接入的旧脚本只能标注兼容检测或进度不可用。**没有接入 `UploadTask` 的 API 写操作，不得声称 Memo Studio 会显示进度；能先接就接，接不上就停下说明“本次卡片操作不会出现在 Studio”，不要把“插件不显示”当成插件故障。**
+
+任何会持续读接口、批量改卡或上传的自定义脚本，还必须读取 [长任务脚本约定](references/long-running-scripts.md)：
+
+- 用 `scripts/single_instance.py` 加 OS 文件锁；`--limit` 是单进程分块，不是并行许可；
+- 启动第一行立即打印 pid/work/journal 状态并 flush，不能等全部扫描完才输出；
+- 每 N 张或每 5–10 秒打印心跳；
+- 重跑前先查同名进程；日志为空不等于进程没跑，禁止直接再启动一个。
 
 运行任何自定义 API 写脚本前先检查：
 

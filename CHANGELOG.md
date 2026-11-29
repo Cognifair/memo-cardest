@@ -2,6 +2,15 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v2.8.1 — 2026-11-29
+
+影响面：memo-cardest(SKILL.md, README.md, CHANGELOG.md, version.json, agents/openai.yaml, references/long-running-scripts.md, references/behavioral-evals.md, scripts/single_instance.py)
+
+### 新增
+
+- 长任务脚本约定：OS 单实例锁、启动首行、心跳、重跑前查进程；--limit 不是并行许可。
+- single_instance.py 跨平台文件锁；新增行为评测 AE。
+
 ## v2.8.0 — 2026-11-29
 
 影响面：memo-cardest(SKILL.md, README.md, CHANGELOG.md, version.json, agents/openai.yaml, references/upload-progress.md, scripts/upload_task.py, scripts/repair_upload_identity.py)
