@@ -11,7 +11,7 @@ AUDIT = ROOT / "scripts" / "audit_docx_media.py"
 CHECK = ROOT / "scripts" / "check_media_refs.py"
 
 
-def make_docx(path: Path):
+def make_docx(path: Path, *, image_width=240):
     document = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
  xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -21,7 +21,7 @@ def make_docx(path: Path):
 <w:p><w:r><w:t>题干 [</w:t></w:r><w:r><w:drawing><wp:extent cx="190500" cy="190500"/>
 <a:graphic><a:graphicData><a:blip r:embed="rId1"/></a:graphicData></a:graphic></w:drawing></w:r>
 <w:r><w:t>] 结束</w:t></w:r></w:p>
-<w:p><w:r><w:t>正常图</w:t></w:r><w:r><w:drawing><wp:extent cx="9525" cy="9525"/>
+<w:p><w:r><w:t>正常图</w:t></w:r><w:r><w:drawing><wp:extent cx="952500" cy="952500"/>
 <a:graphic><a:graphicData><a:blip r:embed="rId2"/></a:graphicData></a:graphic></w:drawing></w:r></w:p>
 </w:body></w:document>'''
     rels = '''<?xml version="1.0" encoding="UTF-8"?>
@@ -34,8 +34,8 @@ def make_docx(path: Path):
 <Override PartName="/word/media/image1.wmf" ContentType="image/x-wmf"/>
 <Override PartName="/word/media/image2.png" ContentType="image/png"/>
 </Types>'''
-    png = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
-                        "0000000d49444154789c6360000000020001e221bc330000000049454e44ae426082")
+    from test_check_visual_media import swatch
+    png = swatch(90, image_width)
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("[Content_Types].xml", content_types)
         archive.writestr("word/document.xml", document)

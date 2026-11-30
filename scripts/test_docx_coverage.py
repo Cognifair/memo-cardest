@@ -19,24 +19,67 @@ class CoverageTests(unittest.TestCase):
             root=Path(t);doc=root/'orig.docx';make_docx(doc)
             sha,stem,refs=cov.entries(doc,1,2);m=root/'proof.json'
             rs=[dict(anchor=[r['paragraph_index'],r['relationship_id']],sha256=r['source_sha256'],
-                     action='picture',media_id=str(i),reviewed=True,reason='fixture') for i,(r,_) in enumerate(refs)]
-            files={v['media_id']:dict(decision='accepted',source_sha256=v['sha256'],converted_sha256='a'*64) for v in rs}
+                     action='picture',media_id=str(i),reviewed=True,reason='fixture') for i,(r,_) in enumerate(refs[1:],1)]
+            wmf=refs[0][0]
+            rs.insert(0,dict(anchor=[wmf['paragraph_index'],wmf['relationship_id']],sha256=wmf['source_sha256'],
+                             action='text',replacement='的',reviewed=True,reason='Word 原位是单字符'))
+            files={v['media_id']:dict(decision='accepted',source_sha256=v['sha256'],converted_sha256='a'*64) for v in rs[1:]}
             j=cj.make_journal(plan()); x=j['items'][0];k=x['key'];x['source_material']={'docx_manifest':str(m)}
             m.write_text(json.dumps(dict(docx=str(doc),docx_sha256=sha,files=files,questions={k:dict(stem=stem,paragraphs=[1,2],references=rs)})),encoding='utf8')
             for tags in ('','[Pic#ID/0#]','[Pic#ID/1#][Pic#ID/0#]','[Pic#ID/0#][Pic#ID/0#]'):
-                x['expected']['content']=stem+tags
+                x['expected']['content']=stem+'的'+tags
                 with self.assertRaisesRegex(cj.JournalError,'picture_missing'):
                     cj.apply(j,'begin',k)
                 self.assertEqual(x['status'],'planned')
-            x['expected']['content']=stem+'[Pic#ID/0#][Pic#ID/1#]'
+            x['expected']['content']=stem+'的[Pic#ID/1#]'
             cj.apply(j,'begin',k)
             cj.apply(j,'receipt',k,card_id=x['bound_card_id'])
             m.unlink()
             with self.assertRaisesRegex(cj.JournalError,'docx_media_blocked'):
                 cj.apply(j,'verify',k,actual=x['expected'])
             self.assertEqual(x['status'],'written')
+    def test_review_flag_or_same_png_cannot_promote_word_glyph(self):
+        from test_check_visual_media import swatch
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            doc = root / "original.docx"
+            make_docx(doc)
+            sha, stem, refs = cov.entries(doc, 1, 2)
+            manifest = root / "proof.json"
+            raster = root / "flattened.png"
+            raster.write_bytes(swatch(41))
+            raster_proof = dict(path=raster.name, sha256=cov.file_sha(raster))
+            rows = [
+                dict(anchor=[r["paragraph_index"], r["relationship_id"]], sha256=r["source_sha256"],
+                     action="picture", media_id=str(i), reviewed=True, reason="synthetic")
+                for i, (r, _) in enumerate(refs)
+            ]
+            files = {
+                row["media_id"]: dict(decision="accepted", source_sha256=row["sha256"],
+                                      converted_sha256=raster_proof["sha256"])
+                for row in rows
+            }
+            questions = {"q": dict(stem=stem, paragraphs=[1, 2], references=rows)}
+            def save():
+                manifest.write_text(json.dumps(dict(docx=str(doc), docx_sha256=sha, files=files,
+                                                    questions=questions)), encoding="utf-8")
+
+            save()
+            body = stem + "[Pic#ID/0#][Pic#ID/1#]"
+            with self.assertRaisesRegex(ValueError, "legacy_picture_needs_original_vs_converted"):
+                cov.check(manifest, "q", body)
+            rows[0]["visual_comparison"] = dict(role="illustration", observation="synthetic",
+                                                word_context=raster_proof, converted_raster=raster_proof)
+            save()
+            with self.assertRaisesRegex(ValueError, "legacy_picture_needs_distinct_word_context"):
+                cov.check(manifest, "q", body)
+            rows[0].update(action="text", replacement="的", reason="Word 原位是单字符")
+            save()
+            cov.check(manifest, "q", stem + "的[Pic#ID/1#]")
+
     def test_vml_table_preserves_four_slots_and_per_option_captions(self):
         from zipfile import ZipFile
+        from test_check_visual_media import swatch
         with tempfile.TemporaryDirectory() as t:
             root=Path(t); doc=root/"source.docx"; original=root/"seed.docx"; make_docx(original)
             labels="ABCD"; caps=["read "+v for v in labels]
@@ -51,11 +94,30 @@ class CoverageTests(unittest.TestCase):
                 for i in range(4):z.writestr(f"word/media/{i}.png",seed.read("word/media/image2.png")+bytes([i]))
             sha,_,refs=cov.entries(doc,1,9); self.assertEqual(len(refs),4)
             rows=[dict(anchor=[r["paragraph_index"],r["relationship_id"]],sha256=r["source_sha256"],action="picture",media_id=str(i),reason="checked") for i,(r,_) in enumerate(refs)]
+            context_file = root / "source-context.png"
+            context_file.write_bytes(swatch(71))
+            context = dict(path=context_file.name, sha256=cov.file_sha(context_file))
+            with ZipFile(doc) as z:
+                for i,row in enumerate(rows):
+                    file=root/f"opt{i}.png";file.write_bytes(z.read(f"word/media/{i}.png"))
+                    asset=dict(path=file.name,sha256=row["sha256"])
+                    row.update(reviewed=True,visual_comparison=dict(role="illustration",observation="合成示意图",
+                                                                    word_context=context,converted_raster=asset))
             files={str(i):dict(decision="accepted",source_sha256=r["sha256"],converted_sha256=r["sha256"]) for i,r in enumerate(rows)}
             m=root/"plan.json";m.write_text(json.dumps(dict(docx=str(doc),docx_sha256=sha,files=files,questions={"q":dict(stem="Stem",paragraphs=[1,9],references=rows)})),encoding="utf8")
             tags=["[Pic#ID/%s#]"%i for i in range(4)]
             body="Stem\n"+"".join(tags)+"\n"+"\n".join(v+". "+c for v,c in zip(labels,caps))+"\n[Choice#fixed#\n- 第一张图\n- 第二张图\n- 第三张图\n* 第四张图\n]"
             cov.check(m,"q",body)
+            # Repeated converted bytes should require review, not remove a real option image.
+            repeated = {rows[0]["sha256"]}
+            self.assertTrue(cov.check(m, "q", body, repeated_converted=repeated, preflight=True)["images"])
+            bad_proof = cov.load(m)
+            bad_proof["questions"]["q"]["references"][0].pop("visual_comparison")
+            m.write_text(json.dumps(bad_proof), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "visual_comparison"):
+                cov.check(m, "q", body, repeated_converted=repeated, preflight=True)
+            bad_proof["questions"]["q"]["references"] = rows
+            m.write_text(json.dumps(bad_proof), encoding="utf-8")
             for bad in (body.replace(tags[2],""),body.replace("".join(tags),""),body.replace(tags[0]+tags[1],tags[1]+tags[0]),body.replace("C. read C","D. read C"),body.replace("第二张图","第三张图")):
                 with self.assertRaises(ValueError):cov.check(m,"q",bad)
 if __name__=='__main__':unittest.main()

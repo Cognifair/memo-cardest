@@ -6,14 +6,19 @@ classify method returns upload_task.WriteResult; never classify a timeout as a
 definite rejection. No independent progress counter or notifier is needed.
 """
 from upload_task import UploadTask
+from api_batch_gate import eligible_keys
 
 
 def upload(journal_path, adapter, *, task_uuid=None, session_id=None, visual_snapshots=None):
     """Default: no automatic write retries. A new script must use this flow."""
     with UploadTask.open(journal_path, task_uuid=task_uuid, session_id=session_id,
                          execution=adapter.execution_plan) as task:
-        for item in task.snapshot()["items"]:
+        initial = task.snapshot()
+        allowed = eligible_keys(journal_path, initial)
+        for item in initial["items"]:
             key = item["key"]
+            if key not in allowed:
+                continue  # pilot only until original-client evidence opens expansion
             if item["status"] == "verified" and (visual_snapshots is None or item["operation"] == "move"):
                 continue
             if item["status"] == "planned":

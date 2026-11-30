@@ -150,6 +150,7 @@ def audit(docx_path: Path, assets_dir: Path | None = None) -> dict:
 
         paragraphs = list(document.iter(f"{{{W_NS}}}p"))
         paragraph_texts = [element_text(p) for p in paragraphs]
+        parents = {child: parent for parent in document.iter() for child in parent}
         references = []
         for paragraph_index, paragraph in enumerate(paragraphs, 1):
             text = paragraph_texts[paragraph_index - 1]
@@ -157,25 +158,28 @@ def audit(docx_path: Path, assets_dir: Path | None = None) -> dict:
             vml_images = list(paragraph.iter(f"{{{V_NS}}}imagedata"))
             if not text and not blips and not vml_images:
                 continue
-            display_w, display_h = drawing_size(paragraph)
-            if display_w is None:
-                display_w, display_h = vml_size(paragraph)
-
             entries = []
             # Keep source order even when modern and legacy objects share a paragraph.
             for node in paragraph.iter():
                 if node.tag == f"{{{A_NS}}}blip":
                     rid = node.get(R_EMBED) or node.get(R_LINK)
                     if rid:
-                        entries.append((rid, "drawing"))
+                        entries.append((rid, "drawing", node))
                 elif node.tag == f"{{{V_NS}}}imagedata":
                     rid = node.get(R_ID)
                     if rid:
-                        entries.append((rid, "vml"))
+                        entries.append((rid, "vml", node))
 
-            for rid, embedding in entries:
+            for rid, embedding, node in entries:
+                wrapper = node
+                while wrapper is not paragraph and wrapper.tag.rpartition("}")[2] not in ("drawing", "pict"):
+                    wrapper = parents[wrapper]
+                display_w, display_h = (None, None) if wrapper is paragraph else (
+                    vml_size(wrapper) if embedding == "vml" else drawing_size(wrapper))
                 rel = rels.get(rid, {})
                 reasons = []
+                if embedding == "vml":
+                    reasons.append("legacy_vml_object")
                 target = rel.get("target", "")
                 external = rel.get("external", False)
                 part = ""
@@ -215,6 +219,8 @@ def audit(docx_path: Path, assets_dir: Path | None = None) -> dict:
                          if pixel_w and display_w else None)
                 if ratio is not None and (ratio > 8 or ratio < 0.1):
                     reasons.append("size_ratio_outlier")
+                if display_w and display_h and max(display_w, display_h) <= 32:
+                    reasons.append("word_glyph_scale")
                 source_name = f"{sha256(data)[:16]}.{fmt}" if data else ""
                 if data and assets_dir is not None:
                     assets_dir.mkdir(parents=True, exist_ok=True)

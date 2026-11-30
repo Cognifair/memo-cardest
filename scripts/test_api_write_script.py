@@ -40,6 +40,16 @@ class ApiWriteScriptTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_journal_begin_does_not_certify_raw_network_writer(self):
+        result = self.run_script(
+            'from upload_task import UploadTask\n'
+            'task = UploadTask.open("journal.json")\n'
+            'task.begin("card-1")\n'
+            'requests.post("https://open.maimemo.com/x/markji/cards", json={})\n'
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("execute_write", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-# 墨卡大师 Memo-Cardest v3.0.0
+# 墨卡大师 Memo-Cardest v4.0.0 Beta
 
 [![License: MIT](https://img.shields.io/github/license/Cognifair/memo-cardest?color=2f6f4f&label=license)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4b5563)
@@ -31,7 +31,7 @@
 | Anki 图片挖空迁墨 | “把 Anki 卡迁到墨墨” | `memo-ankigo`（迁墨） |
 | 墨墨产品使用问题 | “这个设置在哪” | `memo-qahelper` |
 
-批量删除不是独立技能，是主技能内置流程；表格由 G1.5、图像重绘由 G1.4.1 强制触发 `memo-canvas`；两者同时命中时一次调用、分开提问、逐项回报。
+批量删除不是独立技能，是主技能内置流程；审材料时图形和表格共用一次盘点，命中就交给 `memo-canvas`；同时命中时只交接一次、分别确认、逐项回报。
 
 ### 牌组合并（当前为只读计划阶段）
 
@@ -242,10 +242,7 @@ npm 包已发布：`memo-studio-dsh@0.1.9`。可以直接在 DSH 里说「把 me
 | **S0** | 首次开头选择同步偏好；`auto` 时只读检查主链与支链，后台任务负责更新；`once` 手动同步一次 | `sync: auto · host up_to_date · 3 checked · no updates` |
 | **G0** | 确认 API、TXT 文件或 TXT 加官网媒体中转；**“用 API 查看/读取”只算只读**。TXT 确认会员以定字数上限；官网中转默认只预览最终导入 | `delivery: txt`、`delivery: txt-web-media` 或 API 路线记录 |
 | **G1** | 目标与范围：用问题框确认「是否仿首卡样式」与「章节怎么切」 | — |
-| **G1.3** | 多页材料先逐页核对印刷页序；文字层优先，缺失时优先模型视觉、否则本地 OCR；发现错序生成已复核副本 | 原扫描页、印刷页、最终位置及核序凭据 |
-| **G1.4** | 强制源文件预检：检查文字层/图片版；无文字层先问 OCR，不在主技能里临时跑 OCR | `source: text` 或 `source: image → asked OCR route` |
-| **G1.4.1** | 强制视觉内容确认：每次先问有没有表格/统计图/示意图/公式图/化学结构式/反应式；有或不确定交给 `memo-canvas`，与表格同批只调用一次但分开提问、逐项回报 | `figures: found(N) → memo-canvas invoked` |
-| **G1.5** | 强制表格审查：有真实表格就调用 `memo-canvas`，没有就记录 `tables: none` 继续 | `tables: found(N) → memo-canvas invoked` |
+| **审材料** | 先取材并认原件（公众号先取正文，Word 先留原件、审计媒体）；适用多页先核序，再预检和提取；有必要且获授权才做正文 OCR；图形与表格一次盘点 | 原始来源、适用的核序凭据和 OCR 路线、图表的处理决定；Word 成稿后另按原题逐卡对账 |
 | **G2** | 按路线读文档：平台语法查 tutuji，API 操作查官方定义；纯文本草稿不要求平台文档 | `docs: openapi@日期` 或 `tutuji@日期`，不适用时写「不适用」 |
 | **G3** | 制卡设计：可判分目标、答案面、视觉克制、真实媒体 | — |
 | **G4** | 验收与交付：逐条过质检清单，回读比对 | 勾选结果 + 待验证项 |

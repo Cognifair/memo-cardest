@@ -32,8 +32,11 @@ def inspect_source(text: str) -> list[str]:
         registered = [pattern for pattern in REGISTRATION_PATTERNS if re.search(pattern, text)]
         if writes and not registered:
             issues.append("raw API writer detected without UploadTask/change_journal")
-        if writes and registered and not re.search(r"\b(?:begin|open)\s*\(", text):
-            issues.append("UploadTask imported but no begin/open call detected")
+        if writes and registered and not (
+            re.search(r"\bUploadTask\s*\.\s*open\s*\(", text)
+            and re.search(r"\.\s*(?:execute_write|retry_rejected)\s*\(", text)
+        ):
+            issues.append("HTTP writes must run inside UploadTask.execute_write/retry_rejected; begin/open alone does not hold the deck lock")
         if re.search(r"\b(?:POST|PUT|PATCH)\b", text) and not registered:
             issues.append("HTTP write method present without progress registration")
     return issues
@@ -49,7 +52,7 @@ def main(argv=None) -> int:
         print(f"BLOCKED: {path}")
         for issue in issues:
             print(f"- {issue}")
-        print("Rewrite with UploadTask or change_journal.py; do not run this script.")
+        print("Rewrite with UploadTask.execute_write; do not run this script.")
         return 1
     print(f"OK: {path}")
     return 0

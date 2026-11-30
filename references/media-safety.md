@@ -2,6 +2,8 @@
 
 ## 主流程执行要求
 
+两段检查各自留证：接收材料时保留并标记原始 Word，原件可读时先审计媒体，再做 PDF／图片转换或 OCR；已经转换的仍回到原件审计。此处只查媒体结构和锚点，不代替多页正文核序。生成单卡正文后，在 API 写入或 TXT 封装前走第 6 节反向对账，不能用第一次媒体审计或事后回读替代。
+
 命中 DOCX 媒体审计时，运行：
 
 ```text
@@ -9,7 +11,7 @@ python -B scripts/audit_docx_media.py source.docx --out media_audit.json --asset
 ```
 
 - 判断格式必须看实际 media part 的文件头，不能靠 `w:drawing` / `w:pict`；
-- `wmf` / `emf`、声明类型不一致、外部链接、找不到 media part → `needs_review`，不自动生成 `[Pic#]`；
+- `wmf` / `emf`、VML 对象（含已转换为 PNG 的容器）、字高量级原始排版、声明类型不一致、外部链接、找不到 media part → `needs_review`，不自动生成 `[Pic#]`；
 - 待审媒体保留原件和段落锚点：确认是标点就还原文本，确认是示意图再转换/重绘；未判明且影响题意的卡暂缓；
 - 不因“图大/空白多/单字符”直接删除或放行，只作为复核信号；
 - 入卡前逐引用跑 `scripts/check_media_refs.py`，要求每个 Pic 能追溯到已接受媒体、原件 hash 和转换后 hash；同一张图可复用，不校验总数相等。
@@ -128,3 +130,7 @@ python -B scripts/check_media_refs.py cards.json \
 2. 每个引用在原位置决定去向：picture 填 media_id，需复核的格式另填 reviewed:true；text 填按原图核实的 replacement；decorative 仅限目读确认的装饰对象，填 reviewed:true 和具体 reason；alternate 仅限同段相同内容的图片备用表示。每项均须写 reason。不按扩展名或字节数一刀切。清单顶层 files 是上传接受清单（以实际 media ID 为键，含 decision:accepted、原图 source_sha256 和上传文件 converted_sha256），复用真实上传记录，不编造 ID。
 3. 对选项图填 option（A=1、B=2，以此类推）。常见“上排装置、下排 A/B 说明”的 Word 表格按原列自动确定选项；图要对应固定顺序的选项，原选项说明与其中的公式要保留在对应选项，或在题面明确标 A/B/C/D 的各行说明。不能只写“第一张图”等丢掉每项的实验目的。无法确定图文归属先人工核对版面。
 4. API 写入登记和回读核验使用同一清单；执行时重新读取原始 DOCX，不能以旧审计 JSON 或图片总数代替。TXT 路线在封装前逐卡执行 python scripts/docx_coverage.py check 清单.json 卡片key 最终单卡正文.txt，退出码非零不交付。检查依赖源文件与清单；语义、公式转写、客户端布局仍须按原图抽查。
+
+老 `.doc` 要保留原件，再另转可审计的 DOCX 工作副本；清单含 `legacy_word_sha256`，逐题含 `legacy_layout_review`：`outcome:"match"`、具体 `observation`、原件与转换件的 `original_png`／`converted_png`（各含 `png` 和 `png_sha256`）。两份截图要真实看，确认没有丢形状或字符上下文。原 `.doc` 缺失或无法读取时，明确索取可读的原 `.doc`，受影响卡标记 `hold`。已有 DOCX、PDF 或 PNG 只作辅助取证，不能单独充当原件或通过原件与转换件的对照。
+
+高风险的 `picture` 决策另需 `visual_comparison`：`role:"illustration"`、非空 `observation`，以及 `word_context` 和 `converted_raster`（各含路径 `path` 与 `sha256`）。前者要见原 Word 的字／图位置与前后文，后者必须是实际上传的同一份字节；两者不能复用同一张图。字符「的」这类对象确认后按原位转成文本，填 `reviewed:true`，不把放大的字形另当图片。真正的图只有比对通过才可入卡；正常小箭头不按大小自动丢弃。

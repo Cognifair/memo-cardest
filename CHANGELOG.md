@@ -2,6 +2,49 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v4.0.0-beta — 2026-11-30
+
+影响面：memo-cardest（SKILL.md、README、审材料与交付门禁参考、API 批量入口与门禁脚本、检查平台交接与截图取证、答案来源核对、原生图片语法、逐卡验收脚本与回归测试）
+
+### 新增
+
+- **审材料**：合并原 G1.3／G1.4／G1.4.1／G1.5。先取材并认原件（公众号先取正文；Word 先留原件；老 `.doc` 保留原件并另建可审计 DOCX 工作副本），适用多页先逐页核序，再用核准输入做预检与提取，确需正文 OCR 才在授权后走 `memo-mineruocr`；可读后图形与表格共用一次盘点，同时命中只交接一次 `memo-canvas`，图片三档与表格样式分别确认。
+- **检查平台交接**：API 正式批量写入前、TXT 实际导入前，用全批定稿启动本地检查平台并交可点击链接；截图、报告和 Memo Studio 进度不替代这一步。
+- **API 批量统一入口** `scripts/api_batch.py next`：只读路由，按 journal、冻结、试卡和回执证据给出当前步；配套 `scripts/api_batch_gate.py`（freeze、stage、media-review、approve-local、approve-client、approve-preview）与试卡门禁，先试卡后扩量。
+- **答案来源核对**：试卷／题库类卡片在定稿或写入前对照原卷与答案表；答案冲突或破损未核清时暂缓相应题。
+- **原生图片语法**：新增 `scripts/check_pic_refs.py`，卡正文必须写 `[Pic#ID/<fileId>#]`；`change_journal` 的 `init` 与 `begin` 会阻断缺前缀标签。
+- **写入互斥与止损**：新增 `scripts/write_guard.py`，按牌组持有机器级锁，提供 `request-stop`／`status`／`clear-stop`；`UploadTask` 按牌组持锁，一个执行器只写一个牌组。
+- **半写批次取证**：`check_api_visual.py` 的 `capture`／`verify` 支持 `--verified-subset`，只对已 verified 且有独立 GET 快照的卡取证，返回 `subset_reviewed`，不签全批回执。
+- **G4 视觉进度**：新增 `scripts/visual_progress.py`，在 DSH 显示「AI视觉检查」进度；只影响展示，不改门禁结论。
+- **活动状态**：新增 `scripts/activity_progress.py` 与 `scripts/run_with_activity.py`，为没有可靠总数的调试／准备工作写短时效活动记录，并可在长命令运行时发布标签与详情；供 Memo Studio 显示。
+- **检查平台图片取证**：截图记录图片的解码后绘制状态、位置、裁切／遮挡和异常尺寸标记，供逐卡核对。
+
+### 变更（契约）
+
+- 自定义写脚本必须在 `UploadTask.execute_write`／`retry_rejected` 内发请求；只调用 `begin`／`open` 不算通过。
+- 批次存在 `binding.json` 时，`verify` 必须使用默认 G4 快照路径，`finish` 需要 `visual_delivery=pass` 才算完成。
+- 写入许可按牌组隔离：跨牌组复用同一执行器会被拒绝，每个牌组各起执行器。
+- 审材料编号取代 G1.3—G1.5；文档和提示词中的旧编号引用需同步改写。
+
+### 迁移
+
+- 旧计划中缺 `ID/` 的 `[Pic#…]` 会被 `change_journal init` / `begin` 拒绝：先按 `check_pic_refs.py` 修正，或重建 journal；故意展示源码时显式转义开括号。
+- 仅 `begin` 后裸发 HTTP 的脚本会被 `check_api_write_script.py` 拒绝，需改为 `execute_write`。
+- 跨牌组复用同一写执行器会报 `one_deck_per_write_executor`，按牌组各起执行器。
+- 有绑定的批次改用默认 G4 快照路径；旧报告缺采集时绑定的重新 `capture`，不手工补造。
+- 老 `.doc` 和 Word 图片媒体：预检标记 `legacy_word`，要求逐题原件／转换件版面对照；高风险 `picture` 另需原 Word 上下文与实际字节的视觉比对。
+- 历史无绑定批次、多 journal 修复链、纯移卡和 TXT 仍按各自原流程。
+
+### 修复
+
+- `single_instance` 获取锁失败时不再进入解锁分支，避免未持锁误放锁。
+- `audit_docx_media` 读取嵌套 `drawing`／`pict` 的尺寸；`docx_coverage` 识别表格内段落，避免误当正文。
+- `upload_task.verify` 先取独立 GET 快照并落盘，再变更 journal，避免快照与记录错位。
+
+### 测试
+
+- 新增 `test_api_batch`、`test_api_batch_gate`、`test_check_visual_media`、`test_visual_progress`、`test_write_guard`；扩充 `test_change_journal`、`test_check_api_visual`、`test_docx_coverage`、`test_api_write_script` 等回归。
+
 ## v3.0.0 — 2026-11-29
 
 影响面：memo-cardest（SKILL.md、README.md、逐卡验收参考、截图 CLI、API 回读与门禁脚本及测试）

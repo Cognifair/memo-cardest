@@ -19,6 +19,11 @@ def plan(n=1):
 
 class TaskTests(unittest.TestCase):
     def setUp(self):
+        # These tests exercise the executor state machine, not evidence approval.
+        # test_api_batch_gate exercises the real unpatched production gate.
+        stub = patch("api_batch_gate.authorize")
+        stub.start()
+        self.addCleanup(stub.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
@@ -47,7 +52,7 @@ class TaskTests(unittest.TestCase):
             task.execute_write("0", send, lambda r: self.confirmed())
             self.assertEqual(task.snapshot()["items"][0]["status"], "written")
             task.verify("0", self.snapshot)
-        self.assertEqual(cj.read_json(task.path)["lifecycle"], "completed")
+        self.assertEqual(cj.read_json(task.path)["lifecycle"], "partial")
 
     def test_timeout_keeps_unknown_and_no_resend(self):
         with self.task() as task:

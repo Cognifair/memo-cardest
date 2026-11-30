@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import change_journal as cj
+from check_pic_refs import findings
 
 
 def snap(**changes):
@@ -30,6 +31,46 @@ class JournalTests(unittest.TestCase):
 
     def begin(self):
         return cj.apply(self.journal, "begin", self.key)
+
+    def test_pic_prefix_blocks_new_batch_without_creating_journal(self):
+        bad_plan = plan()
+        second = copy.deepcopy(bad_plan["items"][0])
+        second.update(key="source/ch1/q2", operation="create", baseline=None,
+                      expected=snap(card_id=None, content="题\n---\n附图 [Pic#real-fid#]"))
+        bad_plan["items"].append(second)
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "journal.json"
+            with self.assertRaisesRegex(cj.JournalError, "pic_id_prefix_required: card=2 side=back line=3 column=4"):
+                cj.mutate(journal, "init", plan=bad_plan)
+            self.assertFalse(journal.exists())
+
+    def test_pic_prefix_blocks_send_after_media_replacement_but_keeps_old_journal_readable(self):
+        from upload_task import UploadTask
+
+        items = plan()
+        items["items"][0]["expected"]["content"] = "题\n---\n[Pic#real-fid#]"
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "journal.json"
+            cj.save(journal, cj.make_journal(items))  # legacy or externally edited journal
+            send = unittest.mock.Mock()
+            with UploadTask.open(journal, registry=Path(tmp) / "registry", allow_custom_registry=True) as task:
+                with self.assertRaisesRegex(cj.JournalError, "pic_id_prefix_required"):
+                    task.execute_write(self.key, send, lambda result: result)
+            send.assert_not_called()
+            self.assertEqual(cj.validate_journal(cj.read_json(journal))["items"][0]["status"], "planned")
+
+    def test_valid_pic_with_options_and_escaped_examples_do_not_block(self):
+        wanted = ("[Pic#ID/fig#]\n---\n[Pic#ID/other,parameter#]\n"
+                  + r"示例：\[Pic#bare#]；三根反斜线：\\\[Pic#bare#]")
+        self.assertEqual(list(findings(wanted)), [])
+        self.assertEqual(list(findings(r"\\[Pic#bare#]"))[0]["column"], 3)
+        self.journal["items"][0]["expected"]["content"] = wanted
+        self.assertEqual(self.begin()["status"], "uncertain")
+
+    def test_txt_preflight_resets_side_across_cards_and_chapters(self):
+        txt = "题\n---\n[Pic#bare#]\n===\n[Pic#bad#]\n---\n答\n### 新章\n[Pic#again#]"
+        self.assertEqual([(f["line"], f["side"]) for f in findings(txt, txt_container=True)],
+                         [(3, "back"), (5, "front"), (9, "front")])
 
     def test_plan_preserves_baseline_and_exact_expected(self):
         self.assertEqual(self.journal["items"][0]["baseline"]["content"], "旧正文")
@@ -232,9 +273,22 @@ class FileAndCliTests(unittest.TestCase):
     def init(self):
         self.assertEqual(self.cli("init", "--plan", str(self.plan_path))[0], 0)
 
+    def simulate_legacy_begin(self):
+        # Preserve tests of read-only recovery of jobs already started by old skills.
+        state = cj.read_json(self.path)
+        cj.apply(state, "begin", "source/ch1/q1")
+        cj.save(self.path, state)
+
+    def test_cli_body_begin_requires_g4(self):
+        self.init()
+        code, result = self.cli("begin", "--key", "source/ch1/q1")
+        self.assertEqual(code, 1)
+        self.assertIn("g4_write_binding_required", result["code"])
+        self.assertEqual(self.cli("report")[1]["counts"]["planned"], 1)
+
     def test_cli_roundtrip_persists_across_processes(self):
         self.init()
-        self.cli("begin", "--key", "source/ch1/q1")
+        self.simulate_legacy_begin()
         self.cli("receipt", "--key", "source/ch1/q1", "--card-id", "card-a")
         actual = self.directory / "actual.json"
         actual.write_text(json.dumps(snap()), encoding="utf-8")
@@ -252,7 +306,7 @@ class FileAndCliTests(unittest.TestCase):
 
     def test_mismatch_exit_code_and_invalid_snapshot_preserve_state(self):
         self.init()
-        self.cli("begin", "--key", "source/ch1/q1")
+        self.simulate_legacy_begin()
         actual = self.directory / "actual.json"
         actual.write_text(json.dumps(snap(content="different")), encoding="utf-8")
         self.assertEqual(self.cli("verify", "--key", "source/ch1/q1", "--snapshot", str(actual))[0], 2)
@@ -263,7 +317,7 @@ class FileAndCliTests(unittest.TestCase):
 
     def test_missing_get_file_never_marks_verified(self):
         self.init()
-        self.cli("begin", "--key", "source/ch1/q1")
+        self.simulate_legacy_begin()
         code, _ = self.cli("verify", "--key", "source/ch1/q1", "--snapshot", str(self.directory / "absent.json"))
         self.assertEqual(code, 1)
         self.assertEqual(self.cli("report")[1]["counts"]["uncertain"], 1)

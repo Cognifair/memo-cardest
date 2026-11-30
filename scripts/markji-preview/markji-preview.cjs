@@ -500,7 +500,7 @@ async function render(){
  left.disabled=right.disabled=!ranges.length;
  await Promise.all(pending);if(${official})await document.fonts.ready;
  let katexFontLoad,clozeCoverage;
- const formulaElements=[];
+ const formulaElements=[], imageElements=[];
  if(fullCard){
   await officialCard.settleEditors();
   const revealed=await Promise.all(mounts.filter(x=>x.state==='revealed').map(async x=>{
@@ -572,7 +572,8 @@ async function render(){
    for(const [i,{id,mask,side,sourceRange}] of images.entries()){
     const e=imgHosts.length===images.length?imgHosts[i]:null;
     const item=media.get(id), status=e?.dataset.exportImageState, img=e?.querySelector('img.content-img');
-    if(item?.sha256&&!mask&&status==='ready'&&img?.complete&&img.naturalWidth>0&&img.naturalHeight>0&&
+    const reference={card,side,state,imageIndex:i,value:id,sourceRange};
+    if(item?.sha256&&!mask&&sideOf(e)===side&&status==='ready'&&img?.complete&&img.naturalWidth>0&&img.naturalHeight>0&&
        img.currentSrc===new URL(item.url,location.href).href){
      const r=img.getBoundingClientRect(),s=getComputedStyle(img), flags=[];
      const round=n=>Math.round(n*100)/100;
@@ -582,20 +583,25 @@ async function render(){
      if(ratio>=3)flags.push('source_tall');
      if(r.height>innerHeight)flags.push('spans_capture');
      if(scale>0&&scale<1/3)flags.push('strong_downscale');
+     if(scale>=2)flags.push('strong_upscale');
      const frame=out.getBoundingClientRect();
+     if(r.width>=.60*frame.width&&r.height>=.55*innerHeight)flags.push('viewport_dominant_image');
      if(r.left<frame.left-2||r.right>frame.right+2)flags.push('outside_card_width');
      const layout={naturalAspectHeightOverWidth:round(ratio),elementWidth:round(r.width),
       elementHeight:round(r.height),scaleEstimate:round(scale),fit:s.objectFit,flags};
      coverage.imageLoaded++;
-     findings.push({card,side,state,kind:'image_origin_unverified',value:id,imageState:status,
-       imageSha256:item.sha256,width:img.naturalWidth,height:img.naturalHeight,layout,sourceRange});
-     if(flags.length)findings.push({card,side,state,kind:'image_layout_unverified',value:id,layout,sourceRange});
+     const itemEvidence={...reference,kind:'image_origin_unverified',imageState:status,
+       imageSha256:item.sha256,width:img.naturalWidth,height:img.naturalHeight,layout};
+     findings.push(itemEvidence);
+     if(focus===card)imageElements.push([itemEvidence,img]);
+     if(flags.includes('paint_not_ready')||flags.includes('outside_card_width'))
+      findings.push({...reference,kind:'image_layout_unverified',layout});
      continue;
     }
     const kind=item&&(status==='error'||item.missing)?'local_image_failed':'image_unverified';
     if(kind==='local_image_failed')coverage.imageFailed++;
     const errorIcon=e?.querySelector('.error-pic-wrapper img');
-    findings.push({card,side,state,kind,value:id,imageState:status??'not_rendered',sourceRange,
+    findings.push({...reference,kind,imageState:status??'not_rendered',
      ...(kind==='local_image_failed'?{imageFailureCause:item.missing?'mapped_file_missing':'component_load_error',
       errorPlaceholder:errorIcon?.naturalWidth>0?'loaded':'unverified'}:{})});
    }
@@ -644,10 +650,26 @@ async function render(){
    return [{kind,value,side,state,sourceRange,
     visibleInSegment:boxes.some(r=>r.bottom>coveredFrom&&r.top<coveredTo&&r.right>0&&r.left<(cardWidth??innerWidth))}];
   });
+  const imageLocations=imageElements.map(([f,img])=>{
+   const r=img.getBoundingClientRect(), width=cardWidth??innerWidth;
+   let clipped=!img.checkVisibility({opacityProperty:true,visibilityProperty:true})||
+    r.left<0||r.right>width||r.width<=0||r.height<=0||
+    (getComputedStyle(img).objectFit==='cover'&&Math.abs(r.width/r.height-f.width/f.height)>.02);
+   for(let parent=img.parentElement;!clipped&&parent&&parent!==row;parent=parent.parentElement){
+    const {overflowX,overflowY}=getComputedStyle(parent),p=parent.getBoundingClientRect();
+    const left=p.left+parent.clientLeft,top=p.top+parent.clientTop;
+    clipped=overflowX!=='visible'&&(r.left<left-1||r.right>left+parent.clientWidth+1)||
+     overflowY!=='visible'&&(r.top<top-1||r.bottom>top+parent.clientHeight+1);
+   }
+   const {side,state,imageIndex,value,imageSha256,layout}=f;
+   const imageTop=Math.floor(r.top),imageBottom=Math.ceil(r.bottom);
+   return {side,state,imageIndex,value,imageSha256,layout,imageTop,imageBottom,clipped};
+  });
   if(y){document.body.style.transform='translateY(-'+y+'px)';document.documentElement.style.overflow='hidden'}
   capture={card:focus,top,bottom,y,viewWidth:innerWidth,viewHeight:innerHeight,cardWidth,
    coveredFrom,coveredTo,sides:[...new Set(regions.map(m=>m.side))],regions,
    ...(formulaLocations.length?{formulaLocations}:{}),
+   ...(imageLocations.length?{imageLocations}:{}),
    horizontallyClipped:[...row.querySelectorAll('article, p, .official-equation, markji-editor, markji-equation, .katex-display, .equation')].some(e=>e.scrollWidth>e.clientWidth+2&&e.clientWidth>0)};
  }
  if(fullCard)for(const f of findings)f.sourceRange??=ranges[f.card-1]?.sourceRange;
@@ -724,7 +746,7 @@ async function renderMappedImages(chrome,profile,url,width,file){
   }while(!ready&&Date.now()<deadline);
   if(!ready)throw Error('本机图片页未产出预览结果');
   const painted=await evaluate(`(async()=>{
-   const decoded=await Promise.allSettled([...document.querySelectorAll('img.content-img.image-loaded')]
+   const decoded=await Promise.allSettled([...document.querySelectorAll('img.content-img')]
     .filter(img=>img.complete&&img.naturalWidth>0).map(img=>img.decode()));
    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
    return decoded.every(x=>x.status==='fulfilled');
@@ -743,7 +765,7 @@ async function renderMappedImages(chrome,profile,url,width,file){
   if(child.exitCode===null)child.kill();
  }
 }
-async function render(snapshot,raw,file,profile,demoMode,keepOpen=false,focus=0,scroll=0,width=940,fullCard=false,localMedia=new Map(),cardWidth=null){
+async function render(snapshot,raw,file,profile,demoMode,keepOpen=false,focus=0,scroll=0,width=940,fullCard=false,localMedia=new Map(),cardWidth=null,mediaPreflight=false){
  const {assets,meta}=snapshot;
  const logo=await fs.readFile(path.join(__dirname,'markji-logo.png')).catch(e=>{if(e.code!=='ENOENT')throw e;return undefined});
  const source=assets.get(meta.renderer);
@@ -806,7 +828,7 @@ async function render(snapshot,raw,file,profile,demoMode,keepOpen=false,focus=0,
  const chrome=process.env.MARKJI_CHROME||path.join(process.env.ProgramFiles||'C:/Program Files','Google/Chrome/Application/chrome.exe');
  const url='http://127.0.0.1:'+server.address().port+'/';
  let result;
- if(fullCard&&localMedia.size)result=await renderMappedImages(chrome,profile,url,width,file);
+ if(fullCard&&(localMedia.size||mediaPreflight))result=await renderMappedImages(chrome,profile,url,width,file);
  else{
   const {stdout}=await run(chrome,['--headless','--no-first-run','--disable-extensions','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+profile,'--window-size='+width+',920','--force-device-scale-factor=1','--hide-scrollbars','--virtual-time-budget=7500','--screenshot='+file,'--dump-dom',url],{maxBuffer:8e6,timeout:25000,windowsHide:true});
   const match=stdout.match(/<body[^>]* data-result="([^"]+)"/);
@@ -842,30 +864,73 @@ function smoke(r){
 }
 async function loadLocalMedia(file){
  const manifest=await fs.realpath(path.resolve(file));
- const root=path.dirname(manifest), doc=JSON.parse(await fs.readFile(manifest,'utf8'));
+ const stat=await fs.stat(manifest);
+ if(!stat.isFile()||stat.size>4e6)throw Error('图片清单必须是 4 MB 以内的普通 JSON 文件');
+ const root=path.dirname(manifest), doc=JSON.parse((await fs.readFile(manifest,'utf8')).replace(/^\uFEFF/,''));
  if(doc?.schema!==1||!doc.images||typeof doc.images!=='object'||Array.isArray(doc.images))
   throw Error('图片清单需要 schema:1 与 images 对象');
  const items=Object.entries(doc.images), result=new Map();
- if(items.length>256)throw Error('本地图片超过清单数量上限');
- let total=0;
+ if(items.length>10000)throw Error('本地图片超过清单数量上限（10000）');
  const inside=target=>{const rel=path.relative(root,target);return rel&&!path.isAbsolute(rel)&&!rel.split(path.sep).includes('..')};
  for(const [id,name] of items){
-  if(!/^[A-Za-z0-9_-]{1,150}$/.test(id)||typeof name!=='string'||!name||path.isAbsolute(name)||name.includes(':'))
+  if(!/^[A-Za-z0-9_.-]{1,150}$/.test(id)||id==='.'||id==='..'||typeof name!=='string'||!name||path.isAbsolute(name)||name.includes(':'))
    throw Error('本地图片清单需要合法 ID 和相对图片路径');
   const target=path.resolve(root,name);
   const type={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif'}[path.extname(target).toLowerCase()];
   if(!inside(target)||!type)throw Error('本地图片只能使用清单目录内的 PNG/JPEG/WebP/GIF');
-  const real=await fs.realpath(target).catch(e=>{if(e.code==='ENOENT')return null;throw e});
-  if(!real){result.set(id,{missing:true});continue}
-  if(!inside(real))throw Error('本地图片实际路径越过清单目录');
-  const stat=await fs.stat(real);
-  if(!stat.isFile()||stat.size>12e6||total+stat.size>64e6)throw Error('本地图片不是普通文件或超出大小上限');
-  const data=await fs.readFile(real);
-  if(data.length!==stat.size)throw Error('读取中图片有变更，请重试');
-  total+=data.length;
-  result.set(id,{type,data,sha256:sha(data),url:'/local-image/'+result.size});
+  result.set(id,{type,target,url:'/local-image/'+result.size});
  }
- return result;
+ return async ids=>{
+  let total=0;const media=new Map();
+  for(const id of new Set(ids)){
+   const item=result.get(id);if(!item)continue;
+   const real=await fs.realpath(item.target).catch(e=>{if(e.code==='ENOENT')return null;throw e});
+   if(!real){media.set(id,{missing:true});continue}
+   if(!inside(real))throw Error('本地图片实际路径越过清单目录');
+   const handle=await fs.open(real);
+   try{
+    const stat=await handle.stat();
+    if(!stat.isFile()||stat.size>12e6||total+stat.size>64e6)
+     throw Error('本地图片不是普通文件或超出大小上限（单文件 12 MB，同卡 64 MB）');
+    const data=Buffer.alloc(stat.size);
+    let offset=0;
+    while(offset<data.length){
+     const {bytesRead}=await handle.read(data,offset,data.length-offset,offset);
+     if(!bytesRead)break;
+     offset+=bytesRead;
+    }
+    const after=await handle.stat(), sha256=sha(data);
+    if(offset!==stat.size||after.size!==stat.size||after.mtimeMs!==stat.mtimeMs||
+       item.sha256&&item.sha256!==sha256)throw Error('本地图片在批次中变更，请重取证');
+    item.sha256=sha256;
+    total+=data.length;
+    media.set(id,{type:item.type,data,sha256,url:item.url});
+   }finally{await handle.close()}
+  }
+  return media;
+ };
+}
+const imageKinds=new Set(['image_origin_unverified','image_unverified','local_image_failed']);
+const imageKey=x=>JSON.stringify([x.value,x.side,x.state??null,x.imageIndex]);
+function imageCovered(reference,segments){
+ let edge=null, box=null;
+ for(const part of segments){
+  const locations=(part.imageLocations??[]).filter(x=>imageKey(x)===imageKey(reference));
+  if(locations.length!==1||part.imageCapture!=='decode_then_paint')return false;
+  const {imageSha256,imageTop,imageBottom,clipped}=locations[0];
+  if(clipped!==false||!Number.isInteger(imageTop)||!Number.isInteger(imageBottom)||
+     imageTop<part.top||imageBottom>part.bottom||imageTop>=imageBottom||
+     !/^[a-f0-9]{64}$/.test(imageSha256))return false;
+  const next=[imageTop,imageBottom,imageSha256];
+  if(!box){box=next;edge=imageTop}
+  else if(box.some((v,i)=>v!==next[i]))return false;
+  const start=Math.max(imageTop,part.coveredFrom),end=Math.min(imageBottom,part.coveredTo);
+  if(end>start){
+   if(start>edge||!part.regions.some(x=>x.side===reference.side&&x.state===reference.state))return false;
+   edge=Math.max(edge,end);
+  }
+ }
+ return box!==null&&edge===box[1];
 }
 async function main(){
  const argv=process.argv.slice(2), args=[];
@@ -909,7 +974,7 @@ async function main(){
  const dest=positional[1]&&!captureMode?root:await fs.mkdtemp(path.join(root,'preview-'));
  const bytes=input?await fs.readFile(path.resolve(input)):Buffer.from(demo);
  const raw=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
- const localMedia=mediaFile?await loadLocalMedia(mediaFile):new Map();
+ const mediaFor=mediaFile?await loadLocalMedia(mediaFile):null;
  let lint;
  if(gate){
   const candidates=[path.resolve(__dirname,'../../..','memo-txt','scripts','lint_txt.py'),
@@ -946,7 +1011,7 @@ async function main(){
  demoReport=await prove(snapshot)}catch(cache){throw Error(fallbackReason+'；无法使用已验快照：'+cache.message)}
  }
  const screenshot=path.join(captureMode?job:dest,'preview.png');
- const result=input?await render(snapshot,raw,screenshot,await fs.mkdtemp(path.join(job,'chrome-')),false,false,0,0,940,fullCard,localMedia,cardWidth):demoReport;
+ const result=input?await render(snapshot,raw,screenshot,await fs.mkdtemp(path.join(job,'chrome-')),false,false,0,0,940,fullCard,new Map(),cardWidth,!!mediaFor):demoReport;
  if(!input)await fs.copyFile(path.join(job,'smoke.png'),screenshot);
  if(!result.cards)throw Error('输入没有可预览卡片');
  const report={origin,fallbackReason,inputSha256:sha(bytes),engine:snapshot.meta,smoke:'passed',clientPreview:'not_checked',aiVisualReview:'not_run',screenshotCoverage:captureMode?'card evidence only':'first viewport only',...result};
@@ -962,12 +1027,16 @@ async function main(){
  }
  if(gate||captureMode){
   if(picked.some(n=>n>result.cards))throw Error('指定卡号超出范围（总共 '+result.cards+' 张）');
-  const blocking=result.findings.filter(x=>['formula_error','image_failed','local_image_failed','body_side_empty'].includes(x.kind));
-  const unknown=result.findings.filter(x=>!blocking.includes(x));
+  const imageReferences=new Map();
+  for(const f of result.findings)if(imageKinds.has(f.kind)&&Number.isInteger(f.imageIndex)){
+   if(!imageReferences.has(f.card))imageReferences.set(f.card,[]);
+   imageReferences.get(f.card).push(f);
+  }
+  const clientChecks=result.findings.filter(x=>x.kind==='choice_interaction_unverified');
+  let localFindings=result.findings.filter(x=>x.kind!=='choice_interaction_unverified');
   const match=lint?lint.card_count===result.cards&&lint.answer_line_count===result.coverage.answerLines:null;
   const evidence=[];
-  report.findings=result.findings.map(f=>({...f,localStatus:blocking.includes(f)?'local_error':'unverified',officialStatus:'not_checked'}));
-  const flagged=[...new Set([...blocking,...unknown].map(x=>x.card))].sort((a,b)=>a-b);
+  const flagged=[...new Set(localFindings.map(x=>x.card))].sort((a,b)=>a-b);
   const selected=all?Array.from({length:result.cards},(_,i)=>i+1):picked.length?picked:issues?flagged:flagged.slice(0,12);
   const captureStarted=performance.now();
   const workers=Math.min(jobs??1,selected.length);
@@ -975,11 +1044,15 @@ async function main(){
   async function captureCard(card){
    const record={card,segments:[],complete:false};
    const captureFindings=[];
+   const refs=imageReferences.get(card)??[];
    let edge=null,bounds=null,scroll=0;
    try{
+    const localMedia=mediaFor?await mediaFor(refs.map(x=>x.value)):new Map();
     for(let i=0;i<32;i++){
      const file='card-'+String(card).padStart(3,'0')+(i?'-part-'+String(i+1).padStart(2,'0'):'')+'.png';
-     const {capture}=await render(snapshot,raw,path.join(dest,file),await fs.mkdtemp(path.join(job,'chrome-')),false,false,card,scroll,940,fullCard,localMedia,cardWidth);
+     const {capture,findings}=await render(snapshot,raw,path.join(dest,file),await fs.mkdtemp(path.join(job,'chrome-')),false,false,card,scroll,940,fullCard,localMedia,cardWidth);
+     for(const f of findings)if(['local_image_failed','image_layout_unverified'].includes(f.kind)&&
+        !captureFindings.some(x=>x.kind===f.kind&&imageKey(x)===imageKey(f)))captureFindings.push(f);
      record.segments.push({file,path:path.join(dest,file),...capture});
      if(capture.pixelStatus==='uniform'){
       for(const side of capture.sides){
@@ -999,20 +1072,39 @@ async function main(){
    return {record,captureFindings};
   }
   const outcomes=new Array(selected.length);
+  const progressFile=process.env.MEMO_VISUAL_CAPTURE_COUNT;
+  const writeProgress=progressFile?require('node:fs').writeFileSync:null;
+  let captured=0;
   await Promise.all(Array.from({length:workers},async()=>{
    while(nextIndex<selected.length){
     const index=nextIndex++;
     outcomes[index]=await captureCard(selected[index]);
+    if(outcomes[index].record.complete){
+     captured++;
+     try{if(writeProgress)writeProgress(progressFile,String(captured))}catch{}
+    }
    }
   }));
   const captureMilliseconds=Math.round(performance.now()-captureStarted);
+  const accounted=new Set();
   for(const {record,captureFindings} of outcomes){
    evidence.push(record);
-   for(const finding of captureFindings){
-    unknown.push(finding);
-    report.findings.push({...finding,localStatus:'unverified',officialStatus:'not_checked'});
+   localFindings.push(...captureFindings);
+   for(const ref of imageReferences.get(record.card)??[]){
+    if(captureFindings.some(f=>f.kind==='local_image_failed'&&imageKey(f)===imageKey(ref)))accounted.add(ref);
+    else if(record.complete&&imageCovered(ref,record.segments)&&!captureFindings.some(f=>imageKey(f)===imageKey(ref))){
+     accounted.add(ref);
+     const location=record.segments[0].imageLocations.find(x=>imageKey(x)===imageKey(ref));
+     clientChecks.push({...ref,kind:'image_origin_unverified',imageSha256:location.imageSha256});
+    }
    }
   }
+  localFindings=localFindings.filter(f=>!accounted.has(f)).sort((a,b)=>a.card-b.card);
+  const blocking=localFindings.filter(x=>['formula_error','image_failed','local_image_failed','body_side_empty'].includes(x.kind));
+  const unknown=localFindings.filter(x=>!blocking.includes(x));
+  report.clientChecks=clientChecks.map(f=>({...f,officialStatus:'not_checked'}));
+  report.mediaReferences=[...imageReferences.values()].flat().map(({card,value,side,state,imageIndex})=>({card,value,side,state,imageIndex}));
+  report.findings=localFindings.map(f=>({...f,localStatus:blocking.includes(f)?'local_error':'unverified',officialStatus:'not_checked'}));
   const changed=sha(await fs.readFile(path.resolve(input)))!==report.inputSha256;
   const unfinished=evidence.some(r=>!r.complete||r.segments.some(s=>s.horizontallyClipped));
   const scope=all?'all_cards':picked.length?'selected_cards':'flagged_only';
@@ -1036,7 +1128,7 @@ async function main(){
   }else if(changed||unfinished||fullCard&&origin==='fallback-snapshot')process.exitCode=3;
  }
  await fs.writeFile(path.join(dest,'report.json'),JSON.stringify(report,null,2));
- console.log(JSON.stringify({origin,parser:snapshot.meta.parser,cardRenderer:result.cardRenderer,cards:result.cards,inputSha256:report.inputSha256,findings:result.findings.length,verdict:report.gate?.verdict,output:dest,report:path.join(dest,'report.json'),screenshots:report.screenshots?.evidence.map(e=>({card:e.card,complete:e.complete,files:e.segments.map(s=>s.path),error:e.error})),fallbackReason}));
+ console.log(JSON.stringify({origin,parser:snapshot.meta.parser,cardRenderer:result.cardRenderer,cards:result.cards,inputSha256:report.inputSha256,findings:report.findings.length,verdict:report.gate?.verdict,output:dest,report:path.join(dest,'report.json'),screenshots:report.screenshots?.evidence.map(e=>({card:e.card,complete:e.complete,files:e.segments.map(s=>s.path),error:e.error})),fallbackReason}));
  if(live)await render(snapshot,input?raw:'',null,null,false,true);
  }finally{
   // The only recursive cleanup is this invocation's own, identity-checked

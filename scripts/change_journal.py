@@ -15,6 +15,8 @@ from pathlib import Path
 import tempfile
 import time
 
+from check_pic_refs import findings as pic_findings
+
 
 SCHEMA_VERSION = 1
 FIELDS = ("deck_id", "chapter_id", "card_id", "content", "grammar_version")
@@ -219,8 +221,17 @@ def transition(item, state):
     item["history"].append({"at": now(), "state": state})
 
 
+def require_pic_prefix(item, number):
+    if item["operation"] == "move" or item["expected"]["grammar_version"] != 3:
+        return
+    issue = next(pic_findings(item["expected"]["content"]), None)
+    if issue:
+        raise JournalError(f"pic_id_prefix_required: card={number} side={issue['side']} "
+                           f"line={issue['line']} column={issue['column']}")
+
+
 def apply(journal, action, key, card_id=None, actual=None):
-    item = next((i for i in journal["items"] if i["key"] == key), None)
+    number, item = next(((n, i) for n, i in enumerate(journal["items"], 1) if i["key"] == key), (0, None))
     require(item is not None, "unknown_item")
     state = item["status"]
     if action in ("begin", "verify") and item["operation"] != "move":
@@ -244,6 +255,7 @@ def apply(journal, action, key, card_id=None, actual=None):
                 raise JournalError("docx_media_blocked: " + str(exc)) from exc
     if action == "begin":
         require(state == "planned", "cannot_resend")
+        require_pic_prefix(item, number)
         # Persist BEFORE the caller sends HTTP. A crash is then conservatively uncertain.
         transition(item, "uncertain")
     elif action == "receipt":
@@ -302,9 +314,26 @@ def mutate(path, action, key=None, card_id=None, actual=None, plan=None):
             require(plan is not None, "plan_required")
             require(not path.exists(), "journal_exists")
             journal = make_journal(plan)
+            for number, item in enumerate(journal["items"], 1):
+                require_pic_prefix(item, number)
         else:
             require(key is not None, "key_required")
             journal = validate_journal(read_json(path))
+            if action == "begin":
+                item = next((i for i in journal["items"] if i["key"] == key), None)
+                require(item is not None and item["status"] == "planned", "cannot_resend")
+                from write_guard import require_running, WriteStopped
+                try:
+                    require_running(item["expected"]["deck_id"])
+                except WriteStopped as exc:
+                    raise JournalError(str(exc)) from exc
+                if item["operation"] != "move":
+                    require_pic_prefix(item, next(n for n, i in enumerate(journal["items"], 1) if i is item))
+                    from api_batch_gate import authorize
+                    try:
+                        authorize(path, journal, key)
+                    except (OSError, ValueError, TypeError, KeyError) as exc:
+                        raise JournalError("g4_write_blocked: " + str(exc)) from exc
             apply(journal, action, key, card_id, actual)
         validate_journal(journal)
         save(path, journal)

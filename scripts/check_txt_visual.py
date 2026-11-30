@@ -1,5 +1,6 @@
 """Memo-Cardest G4: collect and verify plain TXT visual evidence. Never uploads."""
 import argparse
+from collections import Counter
 import hashlib
 import json
 import os
@@ -69,7 +70,60 @@ def expected_body(lines, expected, actual):
     return start, end
 
 
-def evidence_queue(report_path, txt, plan, required_width=None):
+def media_key(item):
+    value, side, state, index = (item.get(k) for k in ("value", "side", "state", "imageIndex"))
+    need(nonblank(value) and side in ("front", "back") and state in (None, "hidden", "revealed")
+         and type(index) is int and index >= 0, "截图报告的图片引用无效")
+    return (value, side, state, index)
+
+
+def image_evidence(ref, parts):
+    key = media_key(ref)
+    value, side, state, index = key
+    box, edge, hashes, flags = None, None, [], set()
+    for part in parts:
+        found = [image for image in part.get("imageLocations", []) if media_key(image) == key]
+        need(len(found) == 1 and part.get("imageCapture") == "decode_then_paint",
+             f"第 {ref['card']} 张图片 {value} 缺同次解码截图证据")
+        loc = found[0]
+        top, bottom, sha = (loc.get(k) for k in ("imageTop", "imageBottom", "imageSha256"))
+        need(loc.get("clipped") is False and type(top) is int and type(bottom) is int
+             and part["top"] <= top < bottom <= part["bottom"] and sha == ref.get("imageSha256")
+             and isinstance(sha, str) and re.fullmatch(r"[a-f0-9]{64}", sha),
+             f"第 {ref['card']} 张图片 {value} 裁切或来源字节未绑定")
+        if box is None:
+            box, edge = (top, bottom, sha), top
+        need(box == (top, bottom, sha), f"第 {ref['card']} 张图片 {value} 在分段间变化")
+        start, end = max(top, part["coveredFrom"]), min(bottom, part["coveredTo"])
+        if start < end:
+            need(start <= edge and any(r.get("side") == side and r.get("state") == state
+                                      for r in part.get("regions", [])),
+                 f"第 {ref['card']} 张图片 {value} 缺分段或所在面不符")
+            edge = max(edge, end)
+            hashes.append(part["pngSha256"])
+        flags.update(loc.get("layout", {}).get("flags", []))
+    need(box and edge == box[1] and hashes, f"第 {ref['card']} 张图片 {value} 未完整取证")
+    return dict(id=value, side=side, state=state, image_index=index, image_sha256=box[2],
+                png_sha256=hashes, layout_notes=sorted(flags))
+
+
+def client_scope(report):
+    checks, refs = report.get("clientChecks", []), report.get("mediaReferences", [])
+    need(isinstance(checks, list) and isinstance(refs, list), "报告的客户端未验／图片清单无效")
+    need(all(isinstance(c, dict) and c.get("officialStatus") == "not_checked"
+             and c.get("kind") in ("choice_interaction_unverified", "image_origin_unverified")
+             for c in checks), "只允许将学习端选择交互和线上图片列为独立未验项")
+    images = [x for x in checks if x["kind"] == "image_origin_unverified"]
+    def key(item):
+        need(isinstance(item, dict) and type(item.get("card")) is int, "报告的图片卡号无效")
+        return item["card"], media_key(item)
+    ref_keys = Counter(map(key, refs))
+    need(all(count == 1 for count in ref_keys.values()) and ref_keys == Counter(map(key, images)),
+         "并非每处图片引用都有独立的本地截图证据")
+    return checks, images
+
+
+def evidence_queue(report_path, txt, plan, required_width=None, *, include_client_scope=False):
     report, report_sha = load(report_path)
     need(report.get("inputSha256") == digest(txt), "TXT 已变更，旧截图不能用于交付", 2)
     need(report.get("cardRenderer") == "official-web-editor", "不是官网卡面组件的截图；请重新取证")
@@ -97,6 +151,13 @@ def evidence_queue(report_path, txt, plan, required_width=None):
     need(shots.get("scope") == "all_cards" and shots.get("allCardsCaptured") is True
          and shots.get("inputChanged") is False, "只接受覆盖整份 TXT 的 --gate --all 报告")
     cards = entries(plan)
+    client_checks, local_images = client_scope(report)
+    need(all(type(c.get("card")) is int and 1 <= c["card"] <= len(cards)
+             and c.get("side") in ("front", "back") for c in client_checks),
+         "报告的客户端未验项不属于当前批次")
+    images_by_card = {}
+    for image in local_images:
+        images_by_card.setdefault(image["card"], []).append(image)
     actual = report.get("inventory")
     need(isinstance(actual, list) and len(actual) == report.get("cards") == len(cards),
          "最终 TXT 卡数与制作清单不一致", 2)
@@ -149,8 +210,13 @@ def evidence_queue(report_path, txt, plan, required_width=None):
             paths.append(str(file))
         required = {"front", "back"} if expected["back"] else {"front"}
         need(edge == bottom and seen_sides == required, f"第 {number} 张未覆盖全部卡面")
+        media = [image_evidence(ref, parts) for ref in images_by_card.get(number, [])]
+        media_keys = {(r["id"], r["side"], r["state"], r["image_index"]) for r in media}
+        need(all({media_key(x) for x in p.get("imageLocations", [])} == media_keys for p in parts)
+             and all(r["side"] in required for r in media), f"第 {number} 张图片取证与清单不符")
+        media.sort(key=lambda x: (x["image_index"], x["state"] or ""))
         queue.append(dict(card=number, source_ref=expected["source_ref"], sides=sorted(required),
-                          screenshot_paths=paths, png_sha256=hashes))
+                          screenshot_paths=paths, png_sha256=hashes, **({"media": media} if media else {})))
     web = report.get("webImport", {})
     need(web.get("splitter") == "official-web-default" and web.get("disagreements") == []
          and is_sha(web.get("editorSha256")) and web["editorSha256"] == engine.get("editorSha256")
@@ -165,7 +231,8 @@ def evidence_queue(report_path, txt, plan, required_width=None):
          "缺少本次取证的网页粘贴稿")
     paste_sha = digest(paste.read_bytes())
     need(paste_sha == web.get("webPasteSha256"), "网页粘贴稿在取证后被修改，请重新取证")
-    return queue, report_sha, paste, paste_sha
+    result = (queue, report_sha, paste, paste_sha)
+    return (*result, client_checks) if include_client_scope else result
 
 
 def verify_review(path, queue, txt_sha, plan_sha, report_sha, paste_sha):
@@ -182,6 +249,14 @@ def verify_review(path, queue, txt_sha, plan_sha, report_sha, paste_sha):
              and card.get("seen_png_sha256") == expected["png_sha256"]
              and all(nonblank(card.get(side)) for side in expected["sides"]),
              f"第 {n} 张未完成视觉验收或未覆盖全部截图")
+        images, required = card.get("media", []), expected.get("media", [])
+        need(isinstance(images, list) and len(images) == len(required),
+             f"第 {n} 张未逐处记录图片的实际显示")
+        for seen, expected_image in zip(images, required):
+            keys = ("id", "side", "state", "image_index", "image_sha256", "png_sha256")
+            need(isinstance(seen, dict) and all(k in seen and seen[k] == expected_image[k] for k in keys)
+                 and nonblank(seen.get("observation")),
+                 f"第 {n} 张图片 {expected_image['id']} 的视觉记录不完整或不是本次截图")
     feedback = review.get("feedback")
     found = review.get("self_errors_found")
     need(type(found) is bool and isinstance(feedback, list) and bool(feedback) == found,
@@ -221,14 +296,17 @@ def capture_triage(report, txt_sha):
     findings = report.get("findings", [])
     need(isinstance(findings, list) and all(isinstance(item, dict) for item in findings),
          "截图报告的问题列表无效")
-    fields = ("card", "side", "state", "kind", "localStatus", "sourceRange", "screenshotPaths")
-    return dict(finding_count=len(findings), triage=[
+    fields = ("card", "side", "state", "kind", "value", "imageFailureCause",
+              "localStatus", "sourceRange", "screenshotPaths")
+    missing = {f["value"] for f in findings if f.get("kind") in ("image_unverified", "local_image_failed")
+               and isinstance(f.get("value"), str)}
+    return dict(finding_count=len(findings), media_ids_needing_evidence=len(missing), triage=[
         {key: finding[key] for key in fields if key in finding} for finding in findings[:12]
     ])
 
 
 def main(args):
-    plan, plan_sha = load(args.plan)
+    plan, plan_sha = getattr(args, "visual_plan_override", None) or load(args.plan)
     entries(plan)
     if args.command == "check-plan":
         return dict(status="plan_ready", plan_sha256=plan_sha, cards=len(plan["cards"])), 0
@@ -241,7 +319,16 @@ def main(args):
             cmd.append("--offline")
         if args.width is not None:
             cmd.extend(("--width", str(args.width)))
-        done = subprocess.run(cmd, env={**os.environ, "MARKJI_MEMBER": args.member, "MARKJI_PYTHON": sys.executable},
+        if getattr(args, "media_manifest", None) is not None:
+            cmd.extend(("--media-manifest", str(args.media_manifest.resolve())))
+        if getattr(args, "jobs", None) is not None:
+            cmd.extend(("--jobs", str(args.jobs)))
+        env = {**os.environ, "MARKJI_MEMBER": args.member, "MARKJI_PYTHON": sys.executable}
+        env.pop("MEMO_VISUAL_CAPTURE_COUNT", None)
+        progress_file = getattr(args, "visual_progress_file", None)
+        if progress_file is not None:
+            env["MEMO_VISUAL_CAPTURE_COUNT"] = str(progress_file)
+        done = subprocess.run(cmd, env=env,
                               capture_output=True, encoding="utf-8", errors="replace", timeout=3600)
         if not done.stdout.strip():
             raise GateError("截图 CLI 无报告：" + done.stderr.strip())
@@ -258,10 +345,13 @@ def main(args):
                         **capture_triage(failed_report, txt_sha)), 2 if done.returncode == 2 else 3
     report = args.report.resolve()
     try:
-        queue, report_sha, paste, paste_sha = evidence_queue(report, args.txt.read_bytes(), plan, args.width)
+        queue, report_sha, paste, paste_sha, scope = evidence_queue(
+            report, args.txt.read_bytes(), plan, args.width, include_client_scope=True)
         need(digest(args.txt.read_bytes()) == txt_sha, "TXT 在验收过程中被修改", 2)
         result = dict(report=str(report), txt_sha256=txt_sha, plan_sha256=plan_sha, report_sha256=report_sha,
                       web_paste=str(paste), web_paste_sha256=paste_sha, client_preview="not_checked")
+        if scope:
+            result["client_checks_not_checked"] = dict(Counter(c["kind"] for c in scope))
         if args.command == "capture" or args.review is None:
             return {**result, "status": "awaiting_visual_review", "queue": queue}, 3
         verify_review(args.review.resolve(), queue, txt_sha, plan_sha, report_sha, paste_sha)
@@ -291,10 +381,13 @@ def cli():
     capture.add_argument("--member", choices=("free", "pro"), required=True)
     capture.add_argument("--renderer")
     capture.add_argument("--offline", action="store_true")
+    capture.add_argument("--media-manifest", type=Path)
+    capture.add_argument("--jobs", type=int, choices=range(1, 5))
     verify.add_argument("--report", type=Path, required=True)
     verify.add_argument("--review", type=Path)
     try:
-        result, code = main(parser.parse_args())
+        from visual_progress import run_with_visual_progress
+        result, code = run_with_visual_progress(parser.parse_args(), main)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.TimeoutExpired) as exc:
         code = exc.code if isinstance(exc, GateError) else 3
         result = dict(status="block" if code == 2 else "unverified", reason=str(exc))

@@ -158,6 +158,9 @@ class UploadTask:
         self._stop = threading.Event()
         self._closed = False
         self._broken = False
+        self._deck_worker = None
+        self._deck_id = None
+        self._send_lock = threading.RLock()
         self._lock = cj.locked(self.registry / (self.uuid + ".executor"))
         self._lock.__enter__()  # never reclaim stale ownership automatically
         try:
@@ -268,8 +271,25 @@ class UploadTask:
         return combine(journals)
 
     def execute_write(self, key, send, classify):
+        # Serialize callbacks in this worker and retain deck ownership across chunks.
+        with self._send_lock:
+            return self._execute_guarded(key, send, classify)
+
+    def _execute_guarded(self, key, send, classify):
+        import write_guard
+        cj.require(not self._closed and not self._broken, "executor_not_writable")
+        item = next((i for i in self.snapshot()["items"] if i["key"] == key), None)
+        cj.require(item is not None, "unknown_item")
+        deck_id = item["expected"]["deck_id"]
+        if self._deck_worker is None:
+            owner = write_guard.worker(deck_id)
+            owner.__enter__()
+            self._deck_worker, self._deck_id = owner, deck_id
+        cj.require(deck_id == self._deck_id, "one_deck_per_write_executor")
+        write_guard.require_running(deck_id)
         self._mutate("begin", key)
         try:
+            write_guard.require_running(deck_id)
             outcome = classify(send())
             cj.require(isinstance(outcome, WriteResult) and outcome.kind in
                        ("confirmed", "rejected", "uncertain"), "invalid_write_result")
@@ -286,11 +306,16 @@ class UploadTask:
     def verify(self, key, fetch_snapshot, *, visual_snapshots=None):
         # Independent API GET callback, never the POST response or expected data.
         dest = Path(visual_snapshots).resolve() if visual_snapshots is not None else None
+        from api_batch_gate import gate_dir, snapshots_path
+        home = gate_dir(self.journal)
+        if (home / "binding.json").is_file():
+            default = snapshots_path(self.journal)
+            cj.require(dest is None or dest == default, "g4_snapshots_path_mismatch")
+            dest = default
         if dest is not None:
             cj.require(dest not in (self.journal, self.path), "visual_snapshots_overlaps_journal")
         actual = cj.snapshot(fetch_snapshot())
-        result = self._mutate("verify", key, actual=actual)
-        item = next(i for i in result["items"] if i["key"] == key)
+        item = next(i for i in self.snapshot()["items"] if i["key"] == key)
         if dest is not None and item["operation"] in ("create", "update"):
             with cj.locked(dest):
                 data = cj.read_json(dest) if dest.exists() else {"schema": 1, "cards": {}}
@@ -298,6 +323,8 @@ class UploadTask:
                 cj.require(data["schema"] == 1 and isinstance(data["cards"], dict), "invalid_visual_snapshots")
                 data["cards"][key] = actual
                 cj.save(dest, data)
+        result = self._mutate("verify", key, actual=actual)
+        item = next(i for i in result["items"] if i["key"] == key)
         return item["status"]
 
     def retry_rejected(self, key, send, classify, *, authorized=False,
@@ -331,14 +358,23 @@ class UploadTask:
                 self._persist()
 
     def finish(self):
-        report = cj.report(self.snapshot())
+        state = self.snapshot()
+        report = cj.report(state)
+        from api_batch_gate import body_items, delivery_current
+        if body_items(state):
+            report["visual_delivery"] = "pass" if delivery_current(self.journal) else "not_passed"
+        complete = report["all_verified"] and report.get("visual_delivery", "pass") == "pass"
         with self._mutex:
-            self.record.update(lifecycle="completed" if report["all_verified"] else "partial",
+            self.record.update(lifecycle="completed" if complete else "partial",
                                ended_at=cj.now(), wait_reason=None)
             self._persist()
         return report
 
     def close(self):
+        with self._send_lock:
+            self._close_worker()
+
+    def _close_worker(self):
         if not self._closed:
             if self.record["lifecycle"] in ("running", "paused"):
                 self.record.update(lifecycle="interrupted", ended_at=cj.now(), wait_reason=None)
@@ -346,7 +382,11 @@ class UploadTask:
             self._stop.set()
             self._thread.join(timeout=HEARTBEAT_SECONDS + 1)
             self._closed = True
-            self._lock.__exit__(None, None, None)
+            try:
+                if self._deck_worker is not None:
+                    self._deck_worker.__exit__(None, None, None)
+            finally:
+                self._lock.__exit__(None, None, None)
 
     def __exit__(self, typ, value, traceback):
         try:

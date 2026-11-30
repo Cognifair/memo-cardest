@@ -99,6 +99,11 @@ def inspect_pdf(path, max_pages, receipt=None):
 
 def inspect(path, max_pages, receipt=None):
     suffix = path.suffix.lower()
+    if suffix == ".doc":
+        return blocked("legacy_word", "legacy_word_original_requires_preserved_layout_and_media_review",
+                       "keep_original_and_convert_working_copy_to_docx_then_compare_original_layout",
+                       material_origin={"kind": "legacy_word", "original_word": str(path.resolve()),
+                                        "card_write_requires": "docx_manifest"})
     if suffix == ".docx":
         result = inspect_docx(path)
         origin = {"kind": "docx", "original_docx": str(path.resolve()),

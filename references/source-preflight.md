@@ -1,6 +1,6 @@
-# 源文件预检与 OCR 路线（G1.4）
+# 材料可用性：核序、源文件预检与 OCR
 
-这是**强制步骤**，位置在 G1.5 表格审查之前。目标是：在模型开始制卡前，确认材料到底能不能读、是不是图片版，以及要不要 OCR。
+在「审材料」中先确认材料可读，再盘点图表。内联可读正文无需构造临时预检文件；有源文件时走以下命令。
 
 ## 为什么必须先查
 
@@ -15,7 +15,7 @@
 
 ## 检查
 
-先完成 [G1.3 页序检查](folio-order.md)。多页 PDF 使用核准的实际输入并附 `--folio-receipt "<receipt.json>"`。其他本地文件运行：
+适用多页材料先完成 [逐页核序](folio-order.md)。多页 PDF 使用核准的实际输入并附 `--folio-receipt "<receipt.json>"`；预检不通过不提取、不切题、不送正文 OCR。其他本地文件运行：
 
 ```text
 python -B scripts/inspect_source.py "<文件路径>"
@@ -32,9 +32,9 @@ python -B scripts/inspect_source.py "<文件路径>"
 
 | 结果 | 下一步 |
 |---|---|
-| `text_layer=present` | 继续 G1.5 |
+| `text_layer=present` | 使用受检输入提取，再盘点图表 |
 | `text_layer=sparse` 或 `absent` | 停下来问 OCR 路线 |
-| `unknown` 且有图片/扫描特征 | 不要假设；看图或问用户 |
+| `unknown` | 待核；先取证，不当成可读或未分页 |
 | 纯图片 | 停下来问 OCR 路线 |
 
 PDF 用 pypdf 或 PyMuPDF 确认页数；页数未知、页序凭据缺失或不匹配时返回 blocked，不产生正文样本。
@@ -48,8 +48,8 @@ PDF 用 pypdf 或 PyMuPDF 确认页数；页数未知、页序凭据缺失或不
 ③ 先不 OCR：换文件，或只做文字部分
 ```
 
-- 用当前 Agent 的问题框；
-- 正文 OCR 不能先跑后问；G1.3 的局部页码识别不属于正文 OCR；
+- 用当前 Agent 的问题框；当前材料已有明确 OCR 方式则不重复问，只说“做 OCR”不等于授权云端；
+- 正文 OCR 不能先跑后问；核序时的本地页码识别不属于正文 OCR，也不授权上传；
 - 不要说“没 Token”之前不检查：先运行
   `python -B <memo-mineruocr>/scripts/secret_resolver.py MINERU_TOKEN`；
 - 用户已明确要求 OCR 时，也必须走 `memo-mineruocr`，不要在 cardest 里临时实现 OCR。
@@ -57,7 +57,7 @@ PDF 用 pypdf 或 PyMuPDF 确认页数；页数未知、页序凭据缺失或不
 ## OCR 之后
 
 - 交给 `memo-mineruocr` 完成识别；
-- 识别结果仍要回到 G1.5 检查表格；
+- 识别结果与原始页面一起盘点结构图和表格；OCR 不替代原图；
 - OCR 成功不等于知识拆解或语法验收；
 - 质量不确定时抽样给用户看，不把 OCR 垃圾直接写卡。
 

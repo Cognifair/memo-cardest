@@ -10,6 +10,7 @@ from zipfile import ZipFile
 
 import audit_docx_media as word
 from check_media_refs import PIC
+from api_batch_gate import file_sha
 
 def require(test, message):
     if not test:
@@ -28,7 +29,9 @@ def inventory(path, _mtime, _ctime, _size):
     ns = "{"+word.W_NS+"}"
     indices = {id(el):i for i,el in enumerate(root.iter(ns+"p"),1)}
     pairs = {}
+    table_paragraphs = set()
     for table in root.iter(ns+"tbl"):
+        table_paragraphs.update(indices[id(p)] for p in table.iter(ns+"p"))
         lines = [r.findall(ns+"tc") for r in table.findall(ns+"tr")]
         for pictures, captions in zip(lines,lines[1:]):
             if len(pictures)!=len(captions): continue
@@ -39,14 +42,14 @@ def inventory(path, _mtime, _ctime, _size):
                 lab=re.match(r"^([A-H])[.．、]",txt)
                 if lab and not word.element_text(pp[0]).strip():
                     pairs[indices[id(pp[0])]]=(ord(lab[1])-64,indices[id(cp[0])],cp[0])
-    return audit, paras, pairs
+    return audit, paras, pairs, table_paragraphs
 
 def read_source(path):
     st = path.stat()
     return inventory(path, st.st_mtime_ns, st.st_ctime_ns, st.st_size)
 
 def entries(path, start, end):
-    audit, paras, pairs = read_source(path)
+    audit, paras, _, _ = read_source(path)
     require(1 <= start <= end <= len(paras), "invalid_paragraph_range")
     numbered = re.match(r"^\s*(\d+)[.．、]\s*", paras[start-1])
     if numbered:
@@ -62,7 +65,30 @@ def entries(path, start, end):
             refs.append((r,"front" if i < answer else "back"))
     return audit["docx_sha256"], paras[start-1], refs
 
-def check(manifest, key, body):
+
+def legacy_picture_review(manifest, record, accepted, *, required):
+    """A reviewed flag cannot promote a legacy object or laundering PNG by itself."""
+    if not required:
+        return
+    review = record.get("visual_comparison")
+    require(isinstance(review, dict) and review.get("role") == "illustration" and
+            isinstance(review.get("observation"), str) and review["observation"].strip(),
+            "legacy_picture_needs_original_vs_converted_visual_comparison")
+    for name in ("word_context", "converted_raster"):
+        row = review.get(name)
+        require(isinstance(row, dict) and isinstance(row.get("path"), str) and
+                isinstance(row.get("sha256"), str), "legacy_picture_evidence_required")
+        path = Path(manifest).resolve().parent / row["path"]
+        require(path.is_file() and file_sha(path) == row["sha256"], "legacy_picture_evidence_changed")
+        with path.open("rb") as stream:
+            require(word.detect_format(stream.read(64)) in ("png", "jpeg", "gif", "webp"),
+                    "legacy_picture_evidence_not_supported_raster")
+    require(review["converted_raster"]["sha256"] == accepted["converted_sha256"],
+            "reviewed_raster_is_not_the_uploaded_raster")
+    require(review["word_context"]["sha256"] != review["converted_raster"]["sha256"],
+            "legacy_picture_needs_distinct_word_context")
+
+def check(manifest, key, body, *, repeated=(), repeated_converted=(), repeated_ids=(), preflight=False):
     data = load(manifest)
     doc = Path(manifest).parent / data["docx"]
     q = data["questions"][key]
@@ -82,12 +108,17 @@ def check(manifest, key, body):
         require(record["anchor"] == [r["paragraph_index"], r["relationship_id"]]
                 and r["source_sha256"] and record["sha256"] == r["source_sha256"], "wrong_source_reference")
         action = record["action"]
+        source_risk = r["source_sha256"] in repeated or 0 < (r["pixel_width"] or 0) < 200
+        if preflight and source_risk:
+            require(record.get("reviewed") is True, "repeated_or_small_source_media_requires_review")
         require(bool(str(record.get("reason","")).strip()), "source_decision_needs_reason")
         inferred = pairs.get(r["paragraph_index"])
         if inferred and side=="front":
             require(action=="picture" or action=="alternate", "source_option_drawing_not_accounted_for")
         if action == "text":
             require(record.get("replacement") and record["replacement"] in sides[side], "missing_transcribed_symbol")
+            if "vector_metafile" in r["review_reasons"] or "legacy_vml_object" in r["review_reasons"]:
+                require(record.get("reviewed") is True, "legacy_glyph_transcription_needs_source_review")
         elif action == "decorative":
             require(record.get("reviewed") is True, "decorative_requires_visual_review")
         elif action == "alternate":
@@ -102,6 +133,13 @@ def check(manifest, key, body):
                     "media_id_not_bound_to_accepted_source")
             if r["decision"] == "needs_review":
                 require(record.get("reviewed") is True, "source_image_requires_review")
+            converted_risk = accepted["converted_sha256"] in repeated_converted or media_id in repeated_ids
+            if preflight and converted_risk:
+                require(record.get("reviewed") is True, "cross_volume_converted_media_requires_review:" + key)
+            legacy_picture_review(manifest, record, accepted, required=bool(
+                set(r["review_reasons"]) & {"vector_metafile", "legacy_vml_object", "word_glyph_scale", "size_ratio_outlier"})
+                or bool(data.get("legacy_word_sha256"))
+                or (preflight and (source_risk or converted_risk)))
             expected[side].append(media_id)
             slot = inferred[0] if inferred else record.get("option")
             if inferred and record.get("option") is not None:
@@ -144,6 +182,9 @@ def check(manifest, key, body):
                 require(gallery[n-1:n] == [mid] and (any(label and opts[n-1].strip().startswith(label) for label in labels)), "wrong_gallery_option")
             else:
                 require(mid in PIC.findall(opts[n-1]), "wrong_inline_option")
+    start, end = q["paragraphs"]
+    tables = read_source(doc)[3]
+    return {"images": any(expected.values()), "word_table": any(start <= n <= end for n in tables)}
 
 def main():
     import sys
