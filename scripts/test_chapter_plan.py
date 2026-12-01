@@ -53,6 +53,16 @@ class ChapterPlanTests(unittest.TestCase):
         result = self.run_plan(plan)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_auto_records_delegation_without_user_confirmation(self):
+        plan = self.base()
+        plan.update(split_mode="auto", confirmed_by="agent",
+                    auto_instruction="你自己看着办", evidence="按材料第一级标题")
+        self.assertEqual(self.run_plan(plan).returncode, 0)
+        for invalid in ({"confirmed_by": "user"}, {"confirmation_id": "ask-123"},
+                        {"auto_instruction": ""}, {"evidence": ""}, {"chapters": ["第一章"]}):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.run_plan(dict(plan, **invalid)).returncode, 1)
+
     def test_duplicate_chapters_fail(self):
         plan = self.base()
         plan["chapters"][1]["name"] = plan["chapters"][0]["name"]

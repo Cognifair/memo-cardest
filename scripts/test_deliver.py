@@ -1,0 +1,59 @@
+import argparse
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
+
+import deliver
+
+
+class DeliverTests(unittest.TestCase):
+    def test_rejects_missing_full_receipt_before_start_or_notification(self):
+        with tempfile.TemporaryDirectory() as folder, patch("deliver.start_preview") as start, \
+                patch("deliver.signal") as signal, redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(deliver.main(["api", "--journal", str(Path(folder) / "journal.json")]), 2)
+            self.assertEqual(json.loads(out.getvalue())["status"], "blocked")
+            start.assert_not_called()
+            signal.assert_not_called()
+
+    def test_txt_proof_uses_real_verifier_and_requires_success(self):
+        args = argparse.Namespace(route="txt")
+        with patch("deliver.visual.main", return_value=({"status": "awaiting_visual_review"}, 3)) as verify:
+            with self.assertRaisesRegex(ValueError, "全量视觉"):
+                deliver.evidence(args)
+        self.assertEqual(verify.call_args.args[0].command, "verify")
+
+    def test_handoff_failure_does_not_signal_completion_and_retry_reuses(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            txt, report = root / "final.txt", root / "report.json"
+            txt.write_text("Q\n---\nA", encoding="utf-8")
+            report.write_text("{}", encoding="utf-8")
+            digest = deliver.gate.file_sha(txt)
+            args = argparse.Namespace(route="txt", media_manifest=None)
+            url = "http://127.0.0.1:12345/"
+            with patch("deliver.evidence", return_value=(txt, digest, report, root, "proof", 1)), \
+                    patch("deliver.signal", return_value="sent") as signal, \
+                    patch("deliver.start_preview", side_effect=[ValueError("not ready"), (url, "nonce")]) as start, \
+                    patch("deliver.reachable", return_value=True):
+                self.assertEqual(deliver.deliver(args)[0]["status"], "handoff_pending")
+                self.assertEqual(signal.call_args.args[0], "验收通过 · 待交接")
+                self.assertFalse((root / "handoff.json").exists())
+                ready, code = deliver.deliver(args)
+                self.assertEqual(code, 0)
+                self.assertIn(f"[打开检查平台]({url})", ready["final_message"])
+                self.assertEqual(signal.call_args.args[0], "任务完成")
+                self.assertEqual(deliver.deliver(args)[0]["preview_url"], url)
+                self.assertEqual(start.call_count, 2)
+                txt.write_text("changed", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "最终稿已变化"):
+                    deliver.deliver(args)
+                self.assertEqual(start.call_count, 2)
+
+    def test_rejects_non_loopback(self):
+        with patch("deliver.http.client.HTTPConnection") as connect:
+            self.assertFalse(deliver.reachable("http://127.0.0.1:80@evil.test/", "x", "y", "z"))
+        connect.assert_not_called()

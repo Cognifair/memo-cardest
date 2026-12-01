@@ -1,5 +1,5 @@
 // Local adapter for the verified Angular preview build, never the website's app root.
-export async function startEditor(polyfills,entries=[]){
+export async function startEditor(polyfills,entries=[],{interactive=false}={}){
  const script=document.createElement('script');
  script.src='/b/'+polyfills;
  await new Promise((ok,fail)=>{script.onload=ok;script.onerror=fail;document.head.append(script)});
@@ -9,14 +9,16 @@ export async function startEditor(polyfills,entries=[]){
  Root.ɵfac=()=>new Root();
  Root.ɵcmp=define({type:Root,selectors:[['memo-preview-root']],standalone:true,decls:0,vars:0,template(){}});
  document.body.append(document.createElement('memo-preview-root'));
- const {user,ai,service,message,masks,debug,audio,hotkeys,dialog,popover,empty,of,scroll}=tokens;
+ const {user,ai,service,message,masks,debug,audio,audioPlayer,hotkeys,dialog,popover,empty,of,scroll}=tokens;
  const errors=[];
  const app=await boot(Root,{providers:[zone({eventCoalescing:true,runCoalescing:true}),
   {provide:user,useValue:{isVip:false}},{provide:ai,useValue:{hasAIPermission:false}},
   {provide:service,useValue:{isDisabledEdit:true}},
   {provide:message,useValue:{warning(){},error(x){errors.push(String(x))}}},
   {provide:masks,useValue:new Map},{provide:debug,useValue:()=>false},
-  {provide:audio,useValue:null},{provide:hotkeys,useValue:{getHotkeys:()=>[]}},
+  {provide:audio,useValue:null},
+  {provide:audioPlayer,useValue:{pauseAudio(){},playAudio(){if(!interactive)throw Error('本地截图不验证音频播放')}}},
+  {provide:hotkeys,useValue:{getHotkeys:()=>[]}},
   {provide:dialog,useValue:{}},{provide:popover,useValue:{}},{provide:scroll,useValue:{scrolled:()=>empty}}]});
  const media=new Map(entries);
  const reply={media:{getFile(id){
@@ -33,6 +35,13 @@ export async function startEditor(polyfills,entries=[]){
    ref.changeDetectorRef.detectChanges();
    mountedRefs.set(host,ref);
    return host;
+  },
+  unmount(host){
+   const ref=mountedRefs.get(host);
+   if(!ref)return;
+   mountedRefs.delete(host);
+   app.detachView(ref.hostView);
+   ref.destroy();
   }
  };
 }

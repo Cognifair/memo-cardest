@@ -157,3 +157,11 @@ class VisualMediaTests(unittest.TestCase):
         self.assertIn("source_tall", tall["layout_notes"])
         self.assertTrue(all(m["side"] == "back" for m in (small, tall)))
         cj.save(root / "capture-result.json", good)
+
+        from deliver import reachable, start_preview
+        painted = hashlib.sha256(json.dumps(
+            sorted((m["id"], m["image_sha256"]) for m in (small, tall)),
+            separators=(",", ":")).encode()).hexdigest()
+        url, token = start_preview(Path(good["evidence_txt"]), good["txt_sha256"], root, manifest, painted)
+        self.assertTrue(reachable(url, good["txt_sha256"], token, painted))
+        self.assertFalse(reachable(url, good["txt_sha256"], token, "0" * 64))

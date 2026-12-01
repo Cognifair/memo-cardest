@@ -98,6 +98,22 @@ const bundled=path.basename(__dirname)==='markji-preview';
 const base=process.env.MARKJI_PREVIEW_CACHE?path.resolve(process.env.MARKJI_PREVIEW_CACHE):
  bundled?path.join(process.env.LOCALAPPDATA||process.env.XDG_CACHE_HOME||path.join(os.homedir(),'.cache'),'MemoCardest','markji-preview'):
  path.join(__dirname,'..','work','preview-runs');
+const logoPath=path.join(base,'markji-logo.png');
+const validLogo=bytes=>bytes?.length>=24&&bytes.length<=256*1024&&
+ bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a';
+async function refreshLogo(job){
+ try{
+  const response=await fetch(website+'/assets/images/markji-logo.png',{
+   signal:AbortSignal.timeout(4500),redirect:'error',
+  });
+  if(!response.ok)throw Error('HTTP '+response.status);
+  const bytes=Buffer.from(await response.arrayBuffer());
+  if(!validLogo(bytes))throw Error('无效的 PNG');
+  const staged=path.join(job,'markji-logo.png');
+  await fs.writeFile(staged,bytes);
+  await fs.rename(staged,logoPath);
+ }catch(e){console.error('官网 Logo 未刷新，继续使用本机已有缓存：'+e.message)}
+}
 async function retireScratch(job,parent,created){
  if(path.dirname(job)!==parent||!/^run-[a-zA-Z0-9]{6}$/.test(path.basename(job)))
   throw Error('临时目录不在预期范围');
@@ -107,7 +123,13 @@ async function retireScratch(job,parent,created){
     await fs.realpath(job)!==job)throw Error('临时目录已被替换，保留供检查');
  await fs.rm(job,{recursive:true,force:true,maxRetries:4,retryDelay:120});
 }
-const get=async (url,signal)=>(await run('curl.exe',['-fLsS','--compressed','--max-time','12',url],{signal,maxBuffer:20e6,windowsHide:true})).stdout;
+async function get(url,signal){
+ for(let attempt=0;;attempt++){
+  try{return (await run('curl.exe',['-fLsS','--compressed','--max-time','20',url],
+   {signal,maxBuffer:20e6,windowsHide:true})).stdout}
+  catch(e){if(attempt||e.code!==28||signal.aborted)throw e}
+ }
+}
 const fontRules=css=>(css.match(/@font-face\{[^}]+\}/g)||[]).filter(x=>x.includes('KaTeX'));
 const fontNames=css=>[...new Set([...fontRules(css).join('').matchAll(/\.\/media\/(KaTeX_[\w-]+\.woff2)/g)].map(x=>x[1]))].sort();
 const validWoff2=b=>b.length>=48&&b.toString('ascii',0,4)==='wOF2'&&b.readUInt32BE(8)===b.length;
@@ -135,15 +157,14 @@ function readSnapshot(s){
  return {meta,assets};
 }
 const refs=s=>[...new Set([...s.matchAll(/["']\.\/((?:chunk|main)-[A-Z0-9]+\.js)["']/g)].map(m=>m[1]))];
-async function acquire(fullCard=false){
- const signal=AbortSignal.timeout(45000);
- const entry=await get(website,signal);
+async function acquire(fullCard=false,entry,signal=AbortSignal.timeout(120000)){
+ entry??=await get(website,signal);
  const initial=[...new Set([...entry.matchAll(/https:\/\/cdn-ali\.markji\.com\/markji\/frontend\/prod\/([\w-]+\.js)["']/g)].map(m=>m[1]).filter(n=>chunk.test(n)))];
  if(!initial.some(n=>n.startsWith('main-')))throw Error('官网入口未找到或 CDN 结构已变');
  const all=new Map(); let todo=initial;
  while(todo.length){
   if(all.size+todo.length>500)throw Error('官网依赖数量超出试验上限');
-  for(let i=0;i<todo.length;i+=24)await Promise.all(todo.slice(i,i+24).map(async n=>all.set(n,await get(cdn+n,signal))));
+  for(let i=0;i<todo.length;i+=6)await Promise.all(todo.slice(i,i+6).map(async n=>all.set(n,await get(cdn+n,signal))));
   todo=[...new Set([...all.values()].flatMap(refs))].filter(n=>!all.has(n));
  }
  const one=(values,label)=>{if(values.length!==1)throw Error(label+'候选数：'+values.length);return values[0]};
@@ -271,30 +292,75 @@ details{position:relative;flex:none;font-size:13px;color:#519f8f}summary{cursor:
 .chapter-preview{display:block;color:#519f8f;margin:10px 0}.card-preview{display:flex;align-items:flex-start;gap:10px;margin:0 0 12px}.card-index{color:#888;font-size:12px;padding-top:10px}
 article{min-width:0;flex:1;background:#fff;border:1px solid #eee;border-radius:5px;padding:10px 14px}p{margin:1px 0;white-space:pre-wrap;overflow-wrap:anywhere}hr{border:0;border-top:1px dashed #d3d3d3}
 .bad,.unknown{display:block;padding:4px 8px;color:#9a2530;background:#fff2f2}.unknown{color:#6b5800;background:#fffae8}img{max-width:100%}.empty{margin:12px 0}
+.live-card-content{min-width:0;flex:1}.live-media-note{display:block;margin:4px 2px;color:#666;font-size:12px}
+.live-preview:not(.evidence) .live-card-content>article{padding:15px 32px}
+.live-preview:not(.evidence){--source-edge:2.6vw}
+.live-preview:not(.evidence) .import-header{padding-left:var(--source-edge)}
+.live-preview:not(.evidence) .source-pane{padding-inline:var(--source-edge)}
+/* The official PNG has 33px of transparent canvas before the mark. */
+.live-preview .brand img{width:32px;height:32px;flex:none;margin-left:-2.75px}
+.live-preview:not(.evidence) .source-pane :is(textarea,.gutter){
+ font:14px/21px "PingFang SC","Helvetica Neue","Microsoft Yahei","Hiragino Sans GB","Microsoft Sans serif","WenQuanYi Micro Hei",sans-serif;
+ letter-spacing:normal
+}
+.live-preview:not(.evidence) .source-pane textarea{padding:20px}
+.live-preview:not(.evidence) .source-pane .gutter{padding-block:20px}
+.preview-links{display:grid;gap:0;margin-top:10px;flex:none}
+.preview-links button,.preview-links a{display:block;width:100%;min-height:44px;padding:0;color:#267e6f;text-align:left;font:inherit;font-size:14px;line-height:44px;border:0;background:none;text-decoration:none;cursor:pointer}
+.preview-links button:hover,.preview-links a:hover{text-decoration:underline}
+.preview-links button:disabled{cursor:wait}
+.preview-link-status{font-size:13px;color:#77592e}
 @media(max-width:680px){.workspace{grid-template-columns:1fr}.bulk-import-editor{height:270px}.preview-pane,.source-pane{padding:18px}.pane-title{font-size:14px}}
+@media(max-width:680px){
+ .live-preview:not(.evidence){--source-edge:18px}
+ .live-preview:not(.evidence) .live-card-content>article{padding-inline:clamp(14px,5vw,32px)}
+}
+/* Like the official importer, the right pane itself scrolls, including its title. */
+@media(min-width:681px) and (min-height:300px){
+ .live-preview:not(.evidence){--source-edge:5vw}
+ .live-preview:not(.evidence) .workspace{height:calc(100dvh - 60px);min-height:0}
+ .live-preview:not(.evidence) .source-pane{display:flex;flex-direction:column;min-height:0;overflow-y:auto;padding-block:12px 10px}
+ .live-preview:not(.evidence) .source-pane .pane-title{flex:0 0 44px;margin:0}
+ .live-preview:not(.evidence) .bulk-import-editor{height:auto;flex:1 0 110px;min-height:110px}
+ .live-preview:not(.evidence) .preview-pane{min-height:0;overflow-y:auto;overscroll-behavior-y:contain;padding-bottom:120px}
+}
 `;
-function browserCode(raw,meta,focus=0,official=false,scroll=0,fullCard=false,mediaEntries=[],cardWidth=null){
+function browserCode(raw,meta,focus=0,official=false,scroll=0,fullCard=false,mediaEntries=[],cardWidth=null,interactive=false,hasLogo=false){
  return `const brand=document.createElement('div');
 brand.className='brand';
-const logo=document.createElement('img');logo.src='/markji-logo.png';logo.alt='';
-brand.append(logo,'Memo Cardest 检查平台');document.querySelector('.import-header').prepend(brand);
+if(${hasLogo}){const logo=document.createElement('img');logo.src='/markji-logo.png';logo.alt='墨墨记忆卡';brand.append(logo)}
+brand.append('Memo Cardest 检查平台');document.querySelector('.import-header').prepend(brand);
 const {${meta.parser.name}:parse}=await import('/b/${meta.parser.file}');
 const {offlineKatex:katex,OfflineEquation}=await import('/b/${meta.renderer}');
 const fullCard=${fullCard};
+const interactive=${interactive};
 const media=new Map(${JSON.stringify(mediaEntries)});
 let officialCard;
 if(fullCard){
  const css=document.createElement('link');css.rel='stylesheet';css.href='/official.css';
  await new Promise((ok,fail)=>{css.onload=ok;css.onerror=fail;document.head.append(css)});
  const adapter=await import('/official-editor.mjs');
- const root=await adapter.startEditor('polyfills-DEWIADCV.js',[...media]);
+ const root=await adapter.startEditor('polyfills-DEWIADCV.js',[...media],{interactive});
  officialCard={...adapter,...root};
 }
 if(${official}){const css=document.createElement('link');css.rel='stylesheet';css.href='/official-equation.css';await new Promise((ok,fail)=>{css.onload=ok;css.onerror=fail;document.head.append(css)})}
-const source=document.querySelector('textarea'),out=document.querySelector('main');
+const source=document.querySelector('textarea'),out=document.querySelector('main'),previewPane=out.parentElement;
 document.querySelector('.source-pane .pane-title span').textContent='TXT预览';
 const focus=${focus};
-if(focus||fullCard)document.body.classList.add('evidence');
+if(focus||fullCard&&!interactive)document.body.classList.add('evidence');
+if(interactive)document.body.classList.add('live-preview');
+const chromeButton=document.querySelector('[data-open-chrome]');
+if(chromeButton)chromeButton.onclick=async()=>{
+ chromeButton.disabled=true;
+ const status=document.querySelector('.preview-link-status');
+ status.hidden=true;
+ try{
+  if(!(await fetch('/open-chrome',{method:'POST'})).ok)throw Error('Chrome launch failed');
+ }catch{
+  status.textContent='无法打开 Chrome，请把当前预览地址复制到 Chrome 浏览器。';
+  status.hidden=false;
+ }finally{chromeButton.disabled=false}
+};
 const cardWidth=${cardWidth};
 if(cardWidth)Object.assign(out.style,{width:cardWidth+'px',overflowX:'clip'});
 source.value=${JSON.stringify(raw)};
@@ -320,17 +386,29 @@ function highlight(item){
 function toSource(item){
  if(!item)return;highlight(item);source.focus({preventScroll:true});source.setSelectionRange(item.start,item.end);
  const line=source.value.slice(0,item.start).split('\\n').length-1;
- source.scrollTop=Math.max(0,line*24-source.clientHeight/3);gutter.scrollTop=source.scrollTop;
+ const lineHeight=parseFloat(getComputedStyle(source).lineHeight);
+ source.scrollTop=Math.max(0,line*lineHeight-source.clientHeight/3);gutter.scrollTop=source.scrollTop;
  if(source.getBoundingClientRect().top<0)source.scrollIntoView({block:'nearest'});
 }
-left.onclick=()=>toSource(active||ranges.find(({row})=>row.getBoundingClientRect().bottom>0&&row.getBoundingClientRect().top<innerHeight)||ranges[0]);
+function independentPreview(){return getComputedStyle(previewPane).overflowY==='auto'}
+left.onclick=()=>{
+ const pane=independentPreview()?previewPane.getBoundingClientRect():null;
+ const top=Math.max(0,pane?.top??0),bottom=Math.min(innerHeight,pane?.bottom??innerHeight);
+ toSource(active||ranges.find(({row})=>{const rect=row.getBoundingClientRect();return rect.bottom>top&&rect.top<bottom})||ranges[0]);
+};
 right.onclick=()=>{
  const offset=source.selectionStart,item=ranges.find(r=>r.start<=offset&&offset<=r.end);
- if(!item)return;highlight(item);item.row.scrollIntoView({block:'center',behavior:'smooth'});
+ if(!item)return;highlight(item);
+ if(independentPreview()){
+  const row=item.row.getBoundingClientRect(),pane=previewPane.getBoundingClientRect();
+  const inset=Math.max(0,(previewPane.clientHeight-row.height)/2);
+  previewPane.scrollBy({top:row.top-pane.top-inset,behavior:'smooth'});
+ }else item.row.scrollIntoView({block:'center',behavior:'smooth'});
 };
-let revision=0;
+let revision=0,liveHosts=[];
 async function render(){
  const rev=++revision;delete document.body.dataset.result;lineNumbers();
+ if(interactive){for(const host of liveHosts)officialCard.unmount(host);liveHosts=[];officialCard.errors.length=0}
  out.replaceChildren();ranges=[];active=undefined;let cards=0,inventory=[],findings=[],pending=[],coverage={equations:0,imageLoaded:0,imageFailed:0,answerLines:0};
  const mounts=[];
  let sectionStart=0;
@@ -361,7 +439,7 @@ async function render(){
    row.onclick=()=>highlight(item);row.ondblclick=()=>{if(document.body.classList.contains('professional'))toSource(item)};
    if(focus&&focus!==cards)row.hidden=true;
    if(fullCard&&focus&&focus!==cards)continue;
-   const a=add(row,'article');let side='front';
+   const a=add(interactive?add(row,'div',undefined,'live-card-content'):row,'article');let side='front';
    if(focus===cards)add(a,'small','题面','evidence-side').dataset.side='front';
    const issue=(kind,value,sourceRange)=>findings.push({card:cards,side,kind,value,sourceRange});
    function show(p,n){
@@ -421,7 +499,7 @@ async function render(){
    const nodes=parse(body);
    if(!fullCard)nodes.forEach(n=>show(a,n));
    else{
-    let clozes=false,answerLines=0;const equations=[],images=[];
+    let clozes=false,answerLines=0;const equations=[],images=[],audios=[];
     const expected={front:{runs:[],content:false,textClozes:0},back:{runs:[],content:false,textClozes:0}};
     const tagPattern=/\\[(?:E|F|T|P|Choice|Pic|Audio|Card|URL)#/gi;
     const hasRawMarkup=n=>{
@@ -463,6 +541,14 @@ async function render(){
        images.push({id:n.image.imageId,mask:n.image.maskId,side,sourceRange:nodeRange(n,/^\\[Pic#/i)});
        if(n.image.maskId)issue('image_mask_unverified',n.image.imageId,images.at(-1).sourceRange);
        break;
+      case 'audio': {
+       expected[side].content=true;
+       const sourceRange=nodeRange(n,/^\\[Audio#/i),id=n.audio.audioId;
+       if(!id?.trim())issue('audio_reference_unverified','音频缺少 ID/ 引用',sourceRange);
+       audios.push({side,id,sourceRange});
+       n.audio.children?.forEach(inspect);
+       break;
+      }
       case 'choice':expected[side].content=true;issue('choice_interaction_unverified','编辑预览会标出正确选项；学习端交互与答案隐藏未验',nodeRange(n));break;
       default:expected[side].content=true;issue('official_editor_node_unverified',n.type,nodeRange(n));
      }
@@ -482,16 +568,17 @@ async function render(){
      }
     }
     const card=cards,host=officialCard.mount(a,nodes);
+    if(interactive)liveHosts.push(host);
     if(clozes&&focus===card){
      const front=a.querySelector('[data-side="front"]');
      front.dataset.state='hidden';
      front.textContent='题面 · 挖空未揭晓';
     }
-    mounts.push({card,host,equations,images,expected,answerLines,state:clozes?'hidden':undefined});
-    if(clozes){
+    mounts.push({card,host,equations,images,audios,expected,answerLines,state:clozes?'hidden':undefined});
+    if(clozes&&!interactive){
      const label=add(a,'small','揭晓挖空','evidence-state');
      if(focus===card)Object.assign(add(a,'small','题面','evidence-side').dataset,{side:'front',state:'revealed'});
-     mounts.push({card,host:officialCard.mount(a,nodes),equations,images,expected,answerLines,state:'revealed',label});
+     mounts.push({card,host:officialCard.mount(a,nodes),equations,images,audios,expected,answerLines,state:'revealed',label});
     }
    }
   }
@@ -513,7 +600,7 @@ async function render(){
    .map(f=>({family:f.family,weight:f.weight,style:f.style,status:f.status}));
   clozeCoverage=[];
   let revealIndex=0;
-  for(const {card,host,state,equations,images,expected,answerLines,label} of mounts){
+  for(const {card,host,state,equations,images,audios,expected,answerLines,label} of mounts){
    const markers=host.querySelectorAll('markji-answer-line'),marker=markers[0];
    const sideOf=element=>element&&marker&&(marker.compareDocumentPosition(element)&Node.DOCUMENT_POSITION_FOLLOWING)?'back':'front';
    const put=(kind,value,element,sourceRange)=>{
@@ -525,6 +612,17 @@ async function render(){
    if(!editor)put('official_editor_unverified','missing editor DOM');
    else if(markers.length!==answerLines)findings.push({card,side:'back',kind:'rendered_answer_line_unverified',state,value:'官网组件的答案线与解析结果不一致'});
    else{
+    for(const face of ['front','back']){
+     const wanted=audios.filter(a=>a.side===face);
+     const icons=[...editor.querySelectorAll('markji-audio .audio-icon svg')].filter(e=>{
+      const r=e.getBoundingClientRect();
+      return sideOf(e)===face&&r.width>0&&r.height>0&&getComputedStyle(e).visibility==='visible';
+     });
+     if(wanted.length!==icons.length)findings.push({card,side:face,state,kind:'audio_control_unverified',
+      value:'音频按钮数量或位置与正文不一致',sourceRange:wanted[0]?.sourceRange});
+     else for(const a of wanted)if(a.id?.trim()) findings.push({card,side:face,state,kind:'audio_playback_unverified',
+      value:a.id,sourceRange:a.sourceRange});
+    }
     const visible={front:'',back:''};
     for(const e of editor.querySelectorAll('[data-slate-string]')){
      if(e.getClientRects().length&&getComputedStyle(e).visibility==='visible')visible[sideOf(e)]+=compactCardText(e.textContent);
@@ -632,6 +730,16 @@ async function render(){
   if(officialCard.errors.length)throw Error('官网卡面预览初始化未完成：'+officialCard.errors.join('; '));
  }
  if(rev!==revision)return;
+ if(interactive){
+  const notes=new Map();
+  for(const {card,kind} of findings){
+   const message=kind.startsWith('audio_')?'音频播放未验':
+    ['image_unverified','image_layout_unverified','image_mask_unverified','local_image_failed'].includes(kind)?'图片显示未验或加载失败':null;
+   if(message){if(!notes.has(card))notes.set(card,new Set());notes.get(card).add(message)}
+  }
+  for(const [card,messages] of notes)add(ranges[card-1].row.querySelector('.live-card-content'),'small',
+   [...messages].join(' · '),'live-media-note');
+ }
  document.querySelector('#status').textContent=cards+' 张卡片';
  if(!cards)out.replaceChildren(),add(out,'p','无内容可预览','empty');
  let capture;
@@ -675,10 +783,24 @@ async function render(){
  if(fullCard)for(const f of findings)f.sourceRange??=ranges[f.card-1]?.sourceRange;
  document.body.dataset.result=encodeURIComponent(JSON.stringify({cards,inventory,coverage,findings,capture,katexFontLoad,clozeCoverage,firstTwoLines:[...(out.querySelector('article')?.querySelectorAll('p')??[])].slice(0,2).map(e=>e.textContent)}));
 }
-source.addEventListener('input',()=>render());await render();`;
+let debounce,chain=Promise.resolve();
+source.addEventListener('input',()=>{
+ if(!interactive){void render();return}
+ lineNumbers();clearTimeout(debounce);
+ debounce=setTimeout(()=>{chain=chain.then(render).catch(error=>{
+  document.querySelector('#status').textContent='官网卡面预览失败';
+  add(out,'p',String(error.message??error),'bad');
+ })},180);
+});
+if(interactive)await (chain=render());else await render();`;
 }
-function page(demoMode){
- return `<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'"><title>墨墨本地验卡</title><style>${css}</style><body${demoMode?' data-demo="1"':''}><header class="import-header"><div class="modes" role="group" aria-label="编辑视图"><button data-mode="simple" aria-pressed="true">简单</button><button data-mode="professional" aria-pressed="false">专业</button></div></header><div class="workspace"><section class="source-pane"><div class="pane-title"><span>将内容粘贴到文本框中，调整文本格式生成多张卡片</span><details><summary>使用帮助</summary><div class="help-text">### 章节名<br>=== 分割卡片<br>--- 分隔正反面<br>内容仅在本地预览。</div></details></div><div class="bulk-import-editor"><pre class="gutter" aria-hidden="true"></pre><textarea aria-label="TXT 源文" spellcheck="false" placeholder="###章节名&#10;内容 1&#10;---&#10;答案 1&#10;===&#10;内容 2&#10;---&#10;答案 2"></textarea></div></section><section class="preview-pane"><h1 class="pane-title">卡片预览 <span id="status" role="status" class="muted">正在启动…</span></h1><main aria-label="卡片预览列表"></main></section></div><script type=module src="/app.mjs"></script></body></html>`;
+function page(demoMode,live){
+ const links='<nav class="preview-links" aria-label="浏览与项目链接">'+
+  '<button type="button" data-open-chrome title="在 Chrome 打开本机预览；不会带上尚未保存的编辑">前往 Chrome 浏览器浏览</button>'+
+  '<a href="https://moka-master.app.workbuddy.host/?sharecode=ZYHGDS4GEB" target="_blank" rel="noopener noreferrer">墨卡大师 网页</a>'+
+  '<a href="https://github.com/Cognifair/memo-cardest" target="_blank" rel="noopener noreferrer">墨卡大师 Github</a>'+
+  '<span class="preview-link-status" role="status" hidden></span></nav>';
+ return `<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ${live?"'self'":"'none'"}; object-src 'none'"><title>墨墨本地验卡</title><style>${css}</style><body${demoMode?' data-demo="1"':''}><header class="import-header"><div class="modes" role="group" aria-label="编辑视图"><button data-mode="simple" aria-pressed="true">简单</button><button data-mode="professional" aria-pressed="false">专业</button></div></header><div class="workspace"><section class="source-pane"><div class="pane-title"><span>将内容粘贴到文本框中，调整文本格式生成多张卡片</span><details><summary>使用帮助</summary><div class="help-text">### 章节名<br>=== 分割卡片<br>--- 分隔正反面<br>内容仅在本地预览。</div></details></div><div class="bulk-import-editor"><pre class="gutter" aria-hidden="true"></pre><textarea aria-label="TXT 源文" spellcheck="false" placeholder="###章节名&#10;内容 1&#10;---&#10;答案 1&#10;===&#10;内容 2&#10;---&#10;答案 2"></textarea></div>${live?links:''}</section><section class="preview-pane"><h1 class="pane-title">卡片预览 <span id="status" role="status" class="muted">正在启动…</span></h1><main aria-label="卡片预览列表"></main></section></div><script type=module src="/app.mjs"></script></body></html>`;
 }
 // Mapped raster images need real decode and paint time before screenshot;
 // Chrome's one-shot virtual-time screenshot can return a blank image layer.
@@ -765,9 +887,10 @@ async function renderMappedImages(chrome,profile,url,width,file){
   if(child.exitCode===null)child.kill();
  }
 }
-async function render(snapshot,raw,file,profile,demoMode,keepOpen=false,focus=0,scroll=0,width=940,fullCard=false,localMedia=new Map(),cardWidth=null,mediaPreflight=false){
+async function render(snapshot,raw,file,profile,demoMode,keepOpen=false,focus=0,scroll=0,width=940,fullCard=false,localMedia=new Map(),cardWidth=null,mediaPreflight=false,interactive=keepOpen,handoff=null){
  const {assets,meta}=snapshot;
- const logo=await fs.readFile(path.join(__dirname,'markji-logo.png')).catch(e=>{if(e.code!=='ENOENT')throw e;return undefined});
+ const logoBytes=interactive?await fs.readFile(logoPath).catch(()=>undefined):undefined;
+ const logo=validLogo(logoBytes)?logoBytes:undefined;
  const source=assets.get(meta.renderer);
  const renderer=source.match(/([\w$]+)=class\{constructor\((\w+)\)\{this\.equationElement=\2,this\.clozeBorderAligner=null/);
  const clozeStyles=[...new Set([...source.matchAll(/'([^']*markji-equation-cloze-hidden>\.markji-equation-cloze-answer[^']*)'/g)].map(x=>x[1]))];
@@ -801,12 +924,23 @@ async function render(snapshot,raw,file,profile,demoMode,keepOpen=false,focus=0,
   editorAdapter=await fs.readFile(path.join(__dirname,'markji-official-editor.mjs'),'utf8');
  }
  const js=browserCode(raw,meta,focus,!!equationCss&&!fullCard,scroll,fullCard,
-  [...localMedia].map(([id,{url,sha256,missing}])=>[id,{url,sha256,missing}]),cardWidth);
+  [...localMedia].map(([id,{url,sha256,missing}])=>[id,{url,sha256,missing}]),cardWidth,interactive,!!logo);
  const imageRoutes=new Map([...localMedia.values()].filter(x=>x.url).map(x=>[x.url,x]));
  const errorPlaceholder=fullCard&&assets.has(imageErrorKey)?Buffer.from(assets.get(imageErrorKey),'base64'):null;
+ const chrome=process.env.MARKJI_CHROME||path.join(process.env.ProgramFiles||'C:/Program Files','Google/Chrome/Application/chrome.exe');
  const server=http.createServer((req,res)=>{
   const u=req.url;let data,type;
-  if(u==='/'){data=page(demoMode);type='text/html'}
+  if(u==='/open-chrome'&&keepOpen){
+   const host='127.0.0.1:'+server.address().port,origin='http://'+host;
+   if(req.method!=='POST'){res.writeHead(405,{Allow:'POST'}).end();return}
+   if(req.headers.host!==host||req.headers.origin!==origin){res.writeHead(403).end();return}
+   const child=spawn(chrome,[origin+'/'],{detached:true,stdio:'ignore'});
+   child.once('error',()=>res.writeHead(503).end());
+   child.once('spawn',()=>{child.unref();res.writeHead(204).end()});
+   return;
+  }
+  if(u==='/'){data=page(demoMode,keepOpen);type='text/html'}
+  else if(u==='/handoff-health'&&keepOpen&&handoff){data=JSON.stringify(handoff);type='application/json'}
   else if(u==='/markji-logo.png'){data=logo;type='image/png'}
   else if(u==='/app.mjs'){data=js;type='text/javascript'}
   else if(u==='/official-editor.mjs'&&fullCard){data=editorAdapter;type='text/javascript'}
@@ -817,7 +951,7 @@ async function render(snapshot,raw,file,profile,demoMode,keepOpen=false,focus=0,
   else if(imageRoutes.has(u)){({data,type}=imageRoutes.get(u))}
   else if(errorPlaceholder&&u===imageErrorPath){data=errorPlaceholder;type='image/png'}
   else if(u==='/ok.svg'&&demoMode){data='<svg xmlns="http://www.w3.org/2000/svg" width="170" height="35"><rect width="170" height="35" rx="6" fill="#d8f1e7"/><text x="10" y="23" fill="#195741">Local image OK</text></svg>';type='image/svg+xml'}
-  else if(u.startsWith('/b/')&&assets.has(u.slice(3))){const n=u.slice(3);data=assets.get(n)+(n===meta.renderer?'\nexport {'+meta.katex+' as offlineKatex};'+(equationCss?'\nexport {'+renderer[1]+' as OfflineEquation};':'\nexport const OfflineEquation=undefined;')+(fullCard?'\nexport const offlineEditorTokens={user:$a,ai:Yo,service:dn,message:$t,masks:Cr,debug:Im,audio:Wl,hotkeys:Nn,dialog:Vo,popover:jr,empty:En,of:st,scroll:qp};':''):'');type='text/javascript'}
+  else if(u.startsWith('/b/')&&assets.has(u.slice(3))){const n=u.slice(3);data=assets.get(n)+(n===meta.renderer?'\nexport {'+meta.katex+' as offlineKatex};'+(equationCss?'\nexport {'+renderer[1]+' as OfflineEquation};':'\nexport const OfflineEquation=undefined;')+(fullCard?'\nexport const offlineEditorTokens={user:$a,ai:Yo,service:dn,message:$t,masks:Cr,debug:Im,audio:Wl,audioPlayer:su,hotkeys:Nn,dialog:Vo,popover:jr,empty:En,of:st,scroll:qp};':''):'');type='text/javascript'}
   if(data===undefined){res.writeHead(404).end();return}
   res.writeHead(200,{'Content-Type':type.startsWith('image/')?type:type+'; charset=utf-8',
    'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'}).end(data);
@@ -825,7 +959,6 @@ async function render(snapshot,raw,file,profile,demoMode,keepOpen=false,focus=0,
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(keepOpen?Number(process.env.MARKJI_PREVIEW_PORT||0):0,'127.0.0.1',resolve)});
  if(keepOpen){console.log('预览窗口：http://127.0.0.1:'+server.address().port+'/ （Ctrl+C 关闭）');return}
  try{
- const chrome=process.env.MARKJI_CHROME||path.join(process.env.ProgramFiles||'C:/Program Files','Google/Chrome/Application/chrome.exe');
  const url='http://127.0.0.1:'+server.address().port+'/';
  let result;
  if(fullCard&&(localMedia.size||mediaPreflight))result=await renderMappedImages(chrome,profile,url,width,file);
@@ -951,15 +1084,18 @@ async function main(){
   }else args.push(argv[i]==='--card'?'--card='+(argv[++i]??''):argv[i]);
  }
  const offline=args.includes('--offline'), live=args.includes('--serve'), gate=args.includes('--gate'), all=args.includes('--all-cards')||args.includes('--all'), issues=args.includes('--issues');
+ const refresh=args.includes('--refresh-cache'),fresh=args.includes('--fresh');
  const cardFlag=/^--card=[1-9]\d*$/;
  const picked=[...new Set(args.filter(a=>cardFlag.test(a)).map(a=>Number(a.slice(7))))];
  const explicitOfficial=args.includes('--official-card'),legacyShell=args.includes('--legacy-shell');
- const flags=['--offline','--serve','--gate','--all-cards','--all','--issues','--official-card','--legacy-shell'], positional=args.filter(a=>!flags.includes(a)&&!cardFlag.test(a)),input=positional[0];
+ const flags=['--offline','--fresh','--refresh-cache','--serve','--gate','--all-cards','--all','--issues','--official-card','--legacy-shell'], positional=args.filter(a=>!flags.includes(a)&&!cardFlag.test(a)),input=positional[0];
  const captureMode=all||issues||picked.length>0||gate;
- const fullCard=captureMode&&!legacyShell;
+ const fullCard=refresh||live||captureMode&&!legacyShell;
+ if(fresh&&offline||refresh&&(args.length!==1||mediaFile||jobs!==null||cardWidth!==null))
+  throw Error('--refresh-cache 必须独立使用；--fresh 和 --offline 不能同时使用');
  if(jobs!==null&&!captureMode)throw Error('--jobs 仅支持截图模式');
- if(mediaFile&&!fullCard)throw Error('--media-manifest 仅支持官网卡面截图模式');
- if(cardWidth!==null&&!fullCard)throw Error('--width 仅支持官网卡面截图模式');
+ if(mediaFile&&!fullCard)throw Error('--media-manifest 仅支持官网卡面截图或人工预览');
+ if(cardWidth!==null&&(!fullCard||live))throw Error('--width 仅支持官网卡面截图模式');
  if(legacyShell&&(explicitOfficial||gate))throw Error('--legacy-shell 仅供自绘诊断，不能与 --official-card 或 --gate 合用');
  if(positional.length>2||args.some(a=>a.startsWith('--')&&!flags.includes(a)&&!cardFlag.test(a))||
     captureMode&&(!input||live)||(legacyShell||explicitOfficial)&&!captureMode||Number(all)+Number(issues)+Number(!!picked.length)>1||picked.some(n=>!Number.isSafeInteger(n)))
@@ -969,9 +1105,6 @@ async function main(){
  const job=await fs.mkdtemp(path.join(scratchParent,'run-'));
  const scratchIdentity=await fs.lstat(job);
  try{
- const root=positional[1]?path.resolve(positional[1]):__dirname;
- await fs.mkdir(root,{recursive:true});
- const dest=positional[1]&&!captureMode?root:await fs.mkdtemp(path.join(root,'preview-'));
  const bytes=input?await fs.readFile(path.resolve(input)):Buffer.from(demo);
  const raw=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
  const mediaFor=mediaFile?await loadLocalMedia(mediaFile):null;
@@ -1000,22 +1133,55 @@ async function main(){
    throw Error('官网卡面合成烟测未通过');
   return r;
  }
- try{
- if(offline)throw Error('用户指定离线');
- snapshot=await acquire(fullCard);demoReport=await prove(snapshot);
- const payload=JSON.stringify({meta:snapshot.meta,assets:[...snapshot.assets]});
- const staged=path.join(job,'verified.json');await fs.writeFile(staged,payload);await fs.rename(staged,last);
- }catch(e){
- fallbackReason=e.message;origin=offline?'offline-snapshot':'fallback-snapshot';
- try{snapshot=readSnapshot(JSON.parse(await fs.readFile(last,'utf8')));
- demoReport=await prove(snapshot)}catch(cache){throw Error(fallbackReason+'；无法使用已验快照：'+cache.message)}
+ async function useSnapshot(){
+  snapshot=readSnapshot(JSON.parse(await fs.readFile(last,'utf8')));
+  demoReport=await prove(snapshot);
  }
+ if(offline||fullCard&&!fresh&&!refresh){
+  origin='offline-snapshot';
+  if(offline)fallbackReason='用户指定离线';
+  try{await useSnapshot()}
+  catch(e){throw Error('无法使用已验快照；请运行 --refresh-cache 刷新组件后重试：'+e.message)}
+ }else{
+  try{
+   if(refresh)await refreshLogo(job);
+   const signal=AbortSignal.timeout(120000);
+   const entry=refresh?await get(website,signal):undefined;
+   if(entry!==undefined){
+    try{
+     const cached=readSnapshot(JSON.parse(await fs.readFile(last,'utf8')));
+     if(cached.meta.paint?.entrySha256===sha(entry)){
+      await prove(cached);
+      console.log(JSON.stringify({status:'unchanged',cache:last,checkedAt:new Date().toISOString(),fetchedAt:cached.meta.fetchedAt,editorSha256:cached.meta.editorSha256}));
+      return;
+     }
+    }catch{ /* Missing or invalid local snapshot: rebuild and validate. */ }
+   }
+   snapshot=await acquire(fullCard,entry,signal);demoReport=await prove(snapshot);
+   const payload=JSON.stringify({meta:snapshot.meta,assets:[...snapshot.assets]});
+   const staged=path.join(job,'verified.json');
+   await fs.writeFile(staged,payload);
+   await fs.rename(staged,last);
+  }catch(e){
+   if(refresh)throw Error('官网组件刷新失败，未替换已有快照：'+e.message);
+   fallbackReason=e.message;origin='fallback-snapshot';
+   try{await useSnapshot()}catch(cache){throw Error(fallbackReason+'；无法使用已验快照：'+cache.message)}
+  }
+ }
+ if(refresh){
+  console.log(JSON.stringify({status:'refreshed',cache:last,fetchedAt:snapshot.meta.fetchedAt,editorSha256:snapshot.meta.editorSha256}));
+  return;
+ }
+ const root=positional[1]?path.resolve(positional[1]):__dirname;
+ await fs.mkdir(root,{recursive:true});
+ const dest=positional[1]&&!captureMode?root:await fs.mkdtemp(path.join(root,'preview-'));
  const screenshot=path.join(captureMode?job:dest,'preview.png');
- const result=input?await render(snapshot,raw,screenshot,await fs.mkdtemp(path.join(job,'chrome-')),false,false,0,0,940,fullCard,new Map(),cardWidth,!!mediaFor):demoReport;
- if(!input)await fs.copyFile(path.join(job,'smoke.png'),screenshot);
- if(!result.cards)throw Error('输入没有可预览卡片');
+ const result=input||live?await render(snapshot,input?raw:'',screenshot,await fs.mkdtemp(path.join(job,'chrome-')),
+  false,false,0,0,940,fullCard,new Map(),cardWidth,!!mediaFor&&!live,live):demoReport;
+ if(!input&&!live)await fs.copyFile(path.join(job,'smoke.png'),screenshot);
+ if(!result.cards&&(!live||input))throw Error('输入没有可预览卡片');
  const report={origin,fallbackReason,inputSha256:sha(bytes),engine:snapshot.meta,smoke:'passed',clientPreview:'not_checked',aiVisualReview:'not_run',screenshotCoverage:captureMode?'card evidence only':'first viewport only',...result};
- if(fullCard){
+ if(captureMode&&fullCard){
   const editor=snapshot.assets.get(editorName);
   const {webPaste,...importAudit}=auditOfficialImport(officialSplitter(editor),raw,result.inventory);
   const webPastePath=importAudit.disagreements.length?null:path.join(dest,'web-paste.txt');
@@ -1032,8 +1198,9 @@ async function main(){
    if(!imageReferences.has(f.card))imageReferences.set(f.card,[]);
    imageReferences.get(f.card).push(f);
   }
-  const clientChecks=result.findings.filter(x=>x.kind==='choice_interaction_unverified');
-  let localFindings=result.findings.filter(x=>x.kind!=='choice_interaction_unverified');
+  const clientOnly=new Set(['choice_interaction_unverified','audio_playback_unverified']);
+  const clientChecks=result.findings.filter(x=>clientOnly.has(x.kind));
+  let localFindings=result.findings.filter(x=>!clientOnly.has(x.kind));
   const match=lint?lint.card_count===result.cards&&lint.answer_line_count===result.coverage.answerLines:null;
   const evidence=[];
   const flagged=[...new Set(localFindings.map(x=>x.card))].sort((a,b)=>a-b);
@@ -1129,7 +1296,12 @@ async function main(){
  }
  await fs.writeFile(path.join(dest,'report.json'),JSON.stringify(report,null,2));
  console.log(JSON.stringify({origin,parser:snapshot.meta.parser,cardRenderer:result.cardRenderer,cards:result.cards,inputSha256:report.inputSha256,findings:report.findings.length,verdict:report.gate?.verdict,output:dest,report:path.join(dest,'report.json'),screenshots:report.screenshots?.evidence.map(e=>({card:e.card,complete:e.complete,files:e.segments.map(s=>s.path),error:e.error})),fallbackReason}));
- if(live)await render(snapshot,input?raw:'',null,null,false,true);
+ if(live){
+  const media=mediaFor?await mediaFor(result.findings.filter(f=>imageKinds.has(f.kind)).map(f=>f.value)):new Map();
+  const identities=[...media].map(([id,item])=>[id,item.sha256??null]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+  await render(snapshot,input?raw:'',null,null,false,true,0,0,940,true,media,null,false,true,
+   {txt_sha256:sha(bytes),token:process.env.MARKJI_PREVIEW_HANDOFF_TOKEN??'',media_sha256:sha(JSON.stringify(identities))});
+ }
  }finally{
   // The only recursive cleanup is this invocation's own, identity-checked
   // scratch. Never remove an output, saved snapshot, or prior run.

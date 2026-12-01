@@ -36,10 +36,10 @@ def inspect(args, out):
     preview_review = batch / "preview-pilot-review.json"
     full_review = batch / "full-review.json"
     snapshots = gate.snapshots_path(ledger)
-    out.update(batch=str(batch), write_authorization="not_checked", eligible_planned_keys=[])
+    out.update(batch=str(batch), scope="batch", write_authorization="not_checked", eligible_planned_keys=[])
 
     def step(stage, missing, action, argv=None, *, blocked=False):
-        out.update(status="blocked" if blocked else "complete" if stage == "delivered" else "pending",
+        out.update(status="blocked" if blocked else "batch_complete" if stage == "delivered" else "pending",
                    stage=stage, missing=missing,
                    next=dict(action=action, **({"argv": argv} if argv else {})))
 
@@ -211,11 +211,22 @@ def inspect(args, out):
     delivery_path = root / "delivery.json"
     if gate.delivery_current(ledger):
         record = gate.read(delivery_path)
-        if record["journals"] == [str(ledger)] and record["snapshots"] == str(snapshots):
+        if record["journals"] != [str(ledger)] or record["snapshots"] != str(snapshots):
+            return step("external_delivery_scope", ["matching_journal_chain"],
+                        "已有其他快照／修复链的回执；请走原 G4 多 journal 流程核对，不能按单批入口认领。", blocked=True)
+        if "evidence_txt" in record:
+            from deliver import current
             out["delivery"] = str(delivery_path)
-            return step("delivered", [], "当前批次已有全量视觉回执；无须重写或重截。")
-        return step("external_delivery_scope", ["matching_journal_chain"],
-                    "已有其他快照／修复链的回执；请走原 G4 多 journal 流程核对，不能按单批入口认领。", blocked=True)
+            gate.need(gate.file_sha(record["evidence_txt"]) == record["txt_sha256"],
+                      "api_visual_evidence_txt_changed")
+            row = current(root / "handoff.json", record["txt_sha256"], gate.file_sha(delivery_path))
+            if row:
+                out["preview_url"] = row["preview_url"]
+                return step("delivered", [], "仅本批已交接；API 任务整体走 deliver.py task。")
+            media_args = ("--media-manifest", args.media_manifest.resolve()) if args.media_manifest else ()
+            return step("handoff", ["reachable_creator_preview"],
+                        "全量验收已通过；执行交付，把 final_message 放进回复。",
+                        command("deliver.py", "api", *gate_args, *media_args))
     report = report_path(args.visual_report, batch / "full-shots", "api-visual-*/preview-*/report.json", "visual_report")
     if not report:
         return step("full_capture", ["full_visual_report"], "对当前全批独立 GET 快照截图；旧图不能代替。",

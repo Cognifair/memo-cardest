@@ -8,7 +8,7 @@
 python -B scripts/api_batch.py next --batch "<批次目录>"
 ```
 
-每完成一步重跑。只读取本地证据、不请求 API、不截图、不签收、不清停写标记。JSON 的 `stage`／`missing` 说明当前缺什么，`next.action` 指向一个动作；存在 `next.argv` 时可按参数数组执行原门禁命令。退出码 0 包含待处理和已完成两种，只有 `status:complete`／`stage:delivered` 表示当前全批视觉回执存在；退出码 2 表示证据冲突或需人工处理。
+每完成一步重跑。只核查本地证据和本机检查平台，不请求墨墨 API、不截图、不签收、不清停写标记。JSON 的 `stage`／`missing` 说明当前缺什么，`next.action` 指向一个动作；存在 `next.argv` 时可按参数数组执行。全量回执有效后还有 `handoff`；`status:batch_complete`／`stage:delivered` 只表示本批已交接。任务整体继续走 [任务级交付](creator-preview.md#api-任务级交付)；退出码 2 表示证据冲突或需人工处理。
 
 - 批次目录用 `visual-plan.json`、`frozen.json`、`journal.json`；门禁维护 `journal.json.g4/`。原始来源保留，Word 转成 PDF 或 OCR 后也不能替换来源类型。先按[试卡门禁](api-pilot-gate.md)对清楚章节、图表选择、题答及原始来源。
 - 看图回执分别存为 `pilot-review.json`、`native-pilot-review.json`、`full-review.json`。默认识别推荐输出目录中唯一的报告；多个时明确传 `--pilot-report`／`--visual-report`，不自动选“最新”。回读取证 TXT 默认为正式报告上两级的 `readback-evidence.txt`，也可用 `--visual-txt` 指定。旧正式报告若无采集时绑定证据，重新 capture，勿手工补造。保留旧报告；修复后使用新报告。默认宽度 375，可显式传 `--width`；图片加 `--media-manifest`，明确使用已缓存官网组件时加 `--offline`。参数只影响建议的本地取证命令。

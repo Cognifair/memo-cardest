@@ -499,7 +499,9 @@ def retain_delivery(journals, snapshots, result):
                   journal_hashes=[file_sha(j) for j in journals],
                   snapshots=str(Path(snapshots).resolve()), snapshots_sha256=file_sha(snapshots),
                   report=result["report"], report_sha256=result["report_sha256"],
-                  binding_sha256=file_sha(root / "binding.json"), expansion_review=mode)
+                  binding_sha256=file_sha(root / "binding.json"), expansion_review=mode,
+                  **({k: result[k] for k in ("evidence_txt", "txt_sha256", "reviewed_cards")}
+                     if "evidence_txt" in result else {}))
     from change_journal import save, locked
     for j in journals:
         file = gate_dir(j) / "delivery.json"

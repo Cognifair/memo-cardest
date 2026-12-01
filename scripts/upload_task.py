@@ -363,7 +363,18 @@ class UploadTask:
         from api_batch_gate import body_items, delivery_current
         if body_items(state):
             report["visual_delivery"] = "pass" if delivery_current(self.journal) else "not_passed"
-        complete = report["all_verified"] and report.get("visual_delivery", "pass") == "pass"
+            report["creator_handoff"] = "pending"
+            if report["visual_delivery"] == "pass":
+                from api_batch_gate import gate_dir, read, file_sha
+                from deliver import current
+                root = gate_dir(self.journal)
+                proof = root / "delivery.json"
+                delivery = read(proof)
+                if (delivery.get("txt_sha256") and current(root / "handoff.json",
+                        delivery["txt_sha256"], file_sha(proof))):
+                    report["creator_handoff"] = "ready"
+        complete = (report["all_verified"] and report.get("visual_delivery", "pass") == "pass"
+                    and report.get("creator_handoff", "ready") == "ready")
         with self._mutex:
             self.record.update(lifecycle="completed" if complete else "partial",
                                ended_at=cj.now(), wait_reason=None)

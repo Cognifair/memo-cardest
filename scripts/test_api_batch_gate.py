@@ -294,10 +294,29 @@ class ApiBatchGateTests(unittest.TestCase):
         self.assertTrue(result["guarded_delivery"])
         self.assertEqual(result["client_preview"], "not_checked")
         self.assertEqual(result["expansion_review"], "preview")
-        self.assertEqual(next_step("delivered")["status"], "complete")
+        self.assertEqual(next_step("handoff")["status"], "pending")
         with task_for(journal) as task:
             self.assertEqual(task.finish()["visual_delivery"], "pass")
+            self.assertEqual(task.record["lifecycle"], "partial")
+        handoff = run("deliver.py", "api", "--journal", journal, code=0)
+        self.assertEqual((handoff["status"], handoff["scope"]), ("batch_complete", "batch"))
+        batch_state = next_step("delivered")
+        self.assertEqual((batch_state["status"], batch_state["preview_url"]),
+                         ("batch_complete", handoff["preview_url"]))
+        self.assertEqual(run("deliver.py", "api", "--journal", journal, code=0)["preview_url"],
+                         handoff["preview_url"])
+        with task_for(journal) as task:
+            self.assertEqual(task.finish()["creator_handoff"], "ready")
             self.assertEqual(task.record["lifecycle"], "completed")
+        task_plan, task_scope = root / "task-plan.json", root / "task-scope.json"
+        snapshot_cards = gate.read(gate.snapshots_path(journal))["cards"]
+        gate.save_new(task_plan, dict(schema=1, deck_id=snapshot_cards["q1"]["deck_id"],
+                                     keys=list(snapshot_cards)))
+        run("deliver.py", "freeze-task", "--plan", task_plan, "--out", task_scope, code=0)
+        whole = run("deliver.py", "task", "--scope", task_scope, "--journal", journal, code=0)
+        self.assertEqual((whole["scope"], whole["reviewed_cards"], whole["preview_url"]),
+                         ("task", 2, handoff["preview_url"]))
+        with task_for(journal) as task:
             snapshot = gate.read(gate.snapshots_path(journal))["cards"]["q2"]
             task.verify("q2", lambda: snapshot)
         stale = next_step("full_delivery", code=2)

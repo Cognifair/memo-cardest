@@ -2,6 +2,33 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v4.0.11-beta.1 — 2026-12-01
+
+影响面：memo-cardest（SKILL.md、README、API 批量入口与门禁、TXT/API 视觉验收、检查平台交接、预览渲染器、UploadTask、活动状态与回归测试）
+
+### 新增
+
+- 审材料流程合并：取材、原件、页序、预检、OCR 授权与图形/表格盘点统一入口，减少重复交接。
+- 检查平台交接：API 正式批量写入前、TXT 实际导入前启动本地检查平台；截图/报告/Memo Studio 进度不替代这一步。
+- API 批量统一入口 `scripts/api_batch.py next`，配套 `api_batch_gate.py` 的 freeze/stage/media-review/approve-local/approve-client/approve-preview。
+- 原生图片语法 `scripts/check_pic_refs.py`：卡正文必须写 `[Pic#ID/<fileId>#]`，缺前缀在 journal init/begin 即阻断。
+- 写互斥与止损 `scripts/write_guard.py`：按牌组机器级锁，支持 request-stop/status/clear-stop。
+- 半写批次取证：`check_api_visual.py capture/verify --verified-subset`，只对已 verified 且有独立 GET 快照的卡取证。
+- 视觉进度与活动状态：`visual_progress.py`、`activity_progress.py`、`run_with_activity.py`，供 Memo Studio 显示“AI视觉检查/调试中”，不改变门禁结论。
+- 检查平台图片取证：记录解码后绘制状态、位置、裁切/遮挡和异常尺寸。
+
+### 变更
+
+- 预览渲染器降低并发、增强超时/缓存和离线资源处理，支持官网 Web 卡面与检查平台链接。
+- creator-preview、api-pilot、api-visual、txt-visual 文档同步新入口与交接边界。
+- `activity_progress.py` 重复更新保留开始时间；`review_activity.py` 支持无进度条的逐卡视觉验收状态。
+
+### 修复
+
+- `UploadTask` 身份摘要覆盖 `source_material`，避免带该字段的任务被误判为 `root_identity_changed`。
+- `change_journal.save()` 对 Windows `os.replace` 瞬时占用重试；媒体/盘点进度同样重试。
+- 常规长任务要求单实例锁、启动首行和心跳；新增行为评测。
+
 ## v4.0.0-beta — 2026-11-30
 
 影响面：memo-cardest（SKILL.md、README、审材料与交付门禁参考、API 批量入口与门禁脚本、检查平台交接与截图取证、答案来源核对、原生图片语法、逐卡验收脚本与回归测试）

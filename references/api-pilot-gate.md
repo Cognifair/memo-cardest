@@ -41,7 +41,7 @@
    python -B scripts/api_batch_gate.py approve-client --journal journal.json --receipt native-pilot-review.json
    ```
 
-4. **扩量仍使用原 journal。** 写入适用的余量后按 G4 全量截图、逐卡看图和 `verify`。API 回读成功不等于交付完成：`UploadTask.finish()` 分开给 `all_verified` 和 `visual_delivery`；只有全量视觉回执绑定当前计划、GET 和 journal 时才是完成。先旧后新的修复也不可用旧截图代替。没有写前清单的历史批次仅只读补验，报告 `guarded_delivery:false`；不得补造时间、重发或从相同正文猜卡 ID。
+4. **扩量仍使用原 journal。** 写入适用的余量后按 G4 全量截图、逐卡看图和 `verify`，再用 `deliver.py` 交可访问的检查平台链接。`UploadTask.finish()` 分开报告 `all_verified`、`visual_delivery` 和 `creator_handoff`。先旧后新的修复也不可用旧截图代替。没有写前清单的历史批次仅只读补验，报告 `guarded_delivery:false`；不得补造时间、重发或从相同正文猜卡 ID。
 
    不另建「排除试卡」批次，也不用 `--skip-pilot` 决定是否重发。根据原 journal 稳定键及状态挑选 `planned`；`verified` 不重发，`written`／`uncertain` 只读核验。
 

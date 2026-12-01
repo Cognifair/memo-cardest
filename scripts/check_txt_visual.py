@@ -111,8 +111,9 @@ def client_scope(report):
     checks, refs = report.get("clientChecks", []), report.get("mediaReferences", [])
     need(isinstance(checks, list) and isinstance(refs, list), "报告的客户端未验／图片清单无效")
     need(all(isinstance(c, dict) and c.get("officialStatus") == "not_checked"
-             and c.get("kind") in ("choice_interaction_unverified", "image_origin_unverified")
-             for c in checks), "只允许将学习端选择交互和线上图片列为独立未验项")
+             and c.get("kind") in ("choice_interaction_unverified", "image_origin_unverified",
+                                   "audio_playback_unverified")
+             for c in checks), "只允许将学习端选择交互、线上图片和音频播放列为独立未验项")
     images = [x for x in checks if x["kind"] == "image_origin_unverified"]
     def key(item):
         need(isinstance(item, dict) and type(item.get("card")) is int, "报告的图片卡号无效")

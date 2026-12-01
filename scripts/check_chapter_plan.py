@@ -22,8 +22,14 @@ def validate(plan: dict) -> list[str]:
         issues.append("missing source_material")
 
     mode = plan.get("split_mode")
-    if mode not in {"explicit", "asked", "default", "unresolved"}:
-        issues.append("split_mode must be explicit|asked|default|unresolved")
+    if mode not in {"explicit", "asked", "auto", "default", "unresolved"}:
+        issues.append("split_mode must be explicit|asked|auto|default|unresolved")
+    if mode == "auto":
+        if plan.get("confirmed_by") != "agent" or plan.get("confirmation_id"):
+            issues.append("auto split requires confirmed_by=agent and no confirmation_id")
+        for field in ("auto_instruction", "evidence"):
+            if not isinstance(plan.get(field), str) or not plan[field].strip():
+                issues.append(f"auto split requires {field}")
     if mode == "unresolved":
         issues.append("chapter split is unresolved; ask the user and stop")
     if mode == "asked":
@@ -43,7 +49,7 @@ def validate(plan: dict) -> list[str]:
     else:
         names = []
         for index, chapter in enumerate(chapters):
-            if isinstance(chapter, str):
+            if isinstance(chapter, str) and mode != "auto":
                 name = chapter.strip()
             elif isinstance(chapter, dict):
                 name = str(chapter.get("name") or "").strip()

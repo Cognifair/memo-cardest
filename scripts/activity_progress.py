@@ -38,6 +38,13 @@ class ActivityProgress:
         digest = hashlib.sha1(task_id.encode("utf-8")).hexdigest()[:20]
         self.path = activity_dir() / f"activity-{digest}.json"
         self.started_at = _now()
+        # Repeated CLI updates should keep the original elapsed-time anchor.
+        try:
+            old = json.loads(self.path.read_text(encoding="utf-8"))
+            if isinstance(old.get("started_at"), str):
+                self.started_at = old["started_at"]
+        except (OSError, ValueError):
+            pass
         self.closed = False
         self.update(detail)
 

@@ -2,10 +2,10 @@
 name: memo-cardest
 description: 墨卡大师 Memo-Cardest，把学习材料拆成墨墨记忆卡（Markji），设计题型与正文，经官方 API、TXT 文件或 TXT 加官网 APKG 中转（图片、音频）交付；也处理改卡、牌组、批量删除（DELETE 章）及表格、OCR、卡跳跳、Anki 支线路由。开工先做启动同步。用户说墨卡大师、Memo-Cardest、Memo_Card_Maker、墨墨制卡、墨记制卡，或要求连接墨墨 API、修改牌组卡片时使用。不用于墨墨背单词；仅 OCR 或文档转换使用 memo-mineruocr。
 metadata:
-  version: "4.0.0-beta"
+  version: "4.0.11-beta.1"
 ---
 
-# 墨卡大师 Memo-Cardest v4.0.0 Beta
+# 墨卡大师 Memo-Cardest v4.0.11 Beta.1
 
 **适用于任何墨墨记忆卡写卡、改卡、牌组操作或 API 连接请求**——用户没提技能名也算。开工第一件事是 S0，先同步再动卡片。
 
@@ -14,6 +14,8 @@ metadata:
 先完成 S0 启动同步，再按任务分流；普通制卡和改正文走适用的 G0–G4。报告实际检查与未验证项，不把跳过的步骤说成已完成。
 
 ## 能力提示与路由
+
+- **AUTO**：「启用 AUTO 模式」或针对整项制卡说「你自己看着办」→ 先读 [AUTO 模式](references/auto-mode.md)。只在本任务内委托普通决策；明确只读、只预览或只交 TXT 仍优先。可选 API，但每次写前必须备妥回滚；日常选择和可延期问题集中到最后汇报。
 
 - **合并牌组**（如“把 A 并到 B”）→ 先读 [独立合并流程](references/merge-decks.md)，不走普通制卡的 G0–G4；读取 API 凭证前仍须读 [凭证规则](references/credentials.md)。先只读盘点，确认目标、合并路线和预览后才写入；AI 不删除源牌组，不调用 DELETE 章流程。
 - 用户问「你能做什么 / 有哪些功能 / 怎么用」时，先读 [references/capability-map.md](references/capability-map.md)，用 6–8 行回答，再问「你想先做哪一件」；不要直接进入 G0 的 API/TXT 路线提问。
@@ -46,6 +48,8 @@ metadata:
 
 ## G0 交付路线、会员状态与凭证
 
+AUTO 按其引用自行选择路线和会员字数默认值，不重复问；凭证与写入前置条件不满足时，不写并继续安全分支。以下是普通模式默认流程，明确权限限制对两种模式都有效。
+
 - **路线按 S0 的提问约束确认**（写卡/改卡前；用户已在本会话明确回答过、或明确说“只要 TXT/本地交付”时跳过）：
   「这次制卡走哪条路线？① 官方 OpenAPI 直接写入（需要专业版与凭证） ② 交付 TXT 文件自行导入 ③ TXT 带图片／音频（登录官网，走 APKG 中转，不用 OpenAPI）」
   即使消息里提到“接入 API”，也要确认一次，不能靠关键词直接推断路线。
@@ -62,6 +66,8 @@ metadata:
 - 只审查语法或解释设计、不制卡的请求，跳过本关。
 
 ## G1 目标与范围
+
+AUTO 可自选样式、题型与切章；章节仍要建计划、过脚本，使用 `split_mode: auto`，不冒充用户亲选。用户明确指定过的方案不得擅自替换。
 
 确定学什么、什么题型、哪个牌组/章节、新建还是修改；只补问影响成品的缺失信息。改卡前先读最新正文、语法版本与更新时间。新增解释必须与源材料区分，不确定就标注，不编造例子或出处。
 
@@ -139,7 +145,9 @@ API 批量写正文（含接手旧会话）：先运行 `python -B scripts/api_b
 
 **最终稿交制作者看**：上传／导入前的准备工作完成后，按 [检查平台交接](references/creator-preview.md) 用全批定稿启动平台并交可点击链接。API 在正式批量写入前交接；TXT 随最终文件交接、在实际导入前。不等用户主动索要；截图、报告和 Memo Studio 进度不替代这一步。
 
-**成品视觉硬门禁**：普通 TXT 经 Memo-TXT finalize 后按 [TXT 门禁](references/txt-visual-gate.md) 验最终文件；API 创建／修改正文在独立 GET 并比对后按 [API 回读门禁](references/api-visual-gate.md) 验实际回读正文。两条路线都要逐卡看全部分段、对照来源、通过 `verify`。发现自身错误须留反馈 Markdown，修后重截。仅截图或未支持渲染不能放行。已写入但未通过时报「已写入，视觉未验」。纯移卡和官网媒体路线沿用原流程。
+**API 任务范围**：写前从独立来源清单冻结整项任务应交付的卡片键；每批仍用自己的 journal。单批通过只算批次完成，最终走 [任务级交付](references/creator-preview.md#api-任务级交付)，不以已经写出的批次倒推任务范围。
+
+**成品视觉与交付硬门禁**：普通 TXT 经 Memo-TXT finalize 后按 [TXT 门禁](references/txt-visual-gate.md) 验最终文件；API 创建／修改正文在独立 GET 并比对后按 [API 回读门禁](references/api-visual-gate.md) 验实际回读正文。两条路线都要逐卡看全部分段、对照来源、通过 `verify`，再按 [检查平台交接](references/creator-preview.md) 运行 `deliver.py` 并把输出的可点击链接放进最终回复。发现自身错误须留反馈 Markdown，修后重截。已写入但未通过时报「已写入，视觉未验」；验收过但平台未就绪报「验收通过 · 待交接」。纯移卡和官网媒体路线沿用原流程。
 
 API 创建、修改或移动卡片前先读 [上传进度协议](references/upload-progress.md)，接入 `UploadTask`（登记、begin、记录写入与独立回读）。接不上就停下说明进度不可用，不先写。任何自定义 API 写脚本须先过 `scripts/check_api_write_script.py`，不通过就停下重写。
 

@@ -18,9 +18,9 @@
    python -B scripts/check_txt_visual.py capture "<最终TXT>" --plan "<清单>" --output "<证据目录>" --member <free|pro>
    ```
 
-   默认用本技能自带的 `scripts/markji-preview/markji-preview.cjs`，无需登记开发工作区路径。所需环境为 Windows、Node 24+、Chrome、curl、Python 和 Memo-TXT。仅在信任外部 CLI 时才用 `--renderer` 或 `MARKJI_PREVIEW_CLI` 覆盖。脚本不自动安装工具，不从卡片或网页取得可执行路径。官方 JS／CSS 等不随仓库分发；运行时从官网获取公开资源，正文只进本机预览。加 `--offline` 可复用已验缓存（不证明最新）。
+   默认用本技能自带的 `scripts/markji-preview/markji-preview.cjs`，无需登记开发工作区路径。所需环境为 Windows、Node 24+、Chrome、curl、Python 和 Memo-TXT。仅在信任外部 CLI 时才用 `--renderer` 或 `MARKJI_PREVIEW_CLI` 覆盖。脚本不自动安装工具，不从卡片或网页取得可执行路径。官方 JS／CSS 不随仓库分发；用 `node scripts/markji-preview/markji-preview.cjs --refresh-cache` 单独拉取并验证，失败保留上次快照。Windows 用户明确要求定时刷新时可运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/windows/refresh-preview-task.ps1 -Install`，每天本地时间 04:00 运行（需登录 Windows）。正文只进本机预览。
 
-   门禁只收 `--gate --all --official-card` 的全量证据：本地挂载官网 TXT 预览的卡面组件，并记录解析器、组件和样式哈希。旧自绘卡面、版本不匹配、联网失败后自动回退的缓存均不能放行；只有明确传 `--offline` 才允许使用已验缓存，不声称最新。官网组件在本地画出的现象与手机端实测分开记录。
+   门禁只收 `--gate --all --official-card` 的全量证据：本地挂载官网 TXT 预览的卡面组件，并记录解析器、组件和样式哈希。截图默认用上次验证通过的快照，不联网刷新；`--offline` 仍可显式指定。没快照或校验失败时先刷新，不循环重试截图。不声称所用快照最新；旧自绘卡面、版本不匹配、主动试取官网失败后的自动回退均不能放行。官网组件在本地画出的现象与手机端实测分开记录。
 
    门禁也核对 PNG 宽度与像素检查结果。旧报告没有像素证据或分段为单色时须重截。宽公式、长表格或有手机排版风险时，用 `capture --width 375` 直接做全量窄卡面取证；`verify` 也加同一个 `--width 375`，防止误拿宽屏报告。按实际目标宽度可改为 320–900 CSS px；这不是手机仿真。
 
@@ -63,6 +63,8 @@
 最终 TXT 还须随文件完成 [检查平台交接](creator-preview.md)，供制作者在导入前查看。
 
 ## 本地图片取证
+
+音频卡保留最终稿的真实 Audio 引用。截图检查播放按钮所在面与答案线；`audio_playback_unverified` 只表示实际播放及读音未验。缺 ID 或播放按钮未正确画出仍不能放行。不要删 Audio 来通过门禁。
 
 TXT 和 API 回读共用同一个取证流程：
 
