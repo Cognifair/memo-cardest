@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import api_batch_gate as gate
 import change_journal as cj
-from test_api_batch_gate import mock_client_receipt, setup, task_for, write_fixture
+from test_api_batch_gate import mock_client_receipt, prewrite_fixture, setup, task_for, write_fixture
 
 
 SCRIPT = Path(__file__).with_name("api_batch.py")
@@ -65,8 +65,13 @@ class BatchEntryTests(unittest.TestCase):
                 proof = root / "synthetic-pilot.json"
                 gate.save_new(proof, {})
                 gate.approve_local(ledger, home / "report.json", proof)
+            waiting = next_step(root)
+            self.assertEqual(waiting["stage"], "prewrite_capture")
+            self.assertEqual(waiting["eligible_planned_keys"], [])
+            self.enterContext(prewrite_fixture(ledger))
             result = next_step(root)
             self.assertEqual(result["stage"], "pilot_write")
+            self.assertIn("127.0.0.1", result["prewrite_preview_url"])
             self.assertEqual(result["eligible_planned_keys"], ["q1"])
             self.assertEqual(result["write_authorization"], "not_checked")
             self.assertNotIn("argv", result["next"])

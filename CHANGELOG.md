@@ -2,6 +2,31 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v4.0.20 — 2026-12-07
+
+影响面：memo-cardest（审材料与内容验收、API 批量门禁、TXT/API 逐卡视觉验收、检查平台交接、预览渲染器、交付与重排、系列同步与更新检查、回归测试）
+
+### 新增
+
+- 审材料、内容验收与答案来源核对拆成独立门禁，正式写入前按证据推进；内容不全或来源冲突时暂缓。
+- API 批量入口统一 `api_batch.py next`，配套 `api_batch_gate.py` 的 freeze、stage、media-review、approve-local、approve-client、approve-preview。
+- 新增内容验收 `content_gate.py` 与卡片重排参考；卡片正文、图片引用、答案线和交付范围分层核对。
+- 原生图片语法与 `check_pic_refs.py`；缺 `[Pic#ID/<fileId>#]` 前缀在 journal init/begin 即阻断。
+- 写互斥与止损 `write_guard.py`：按牌组机器级锁，支持 request-stop/status/clear-stop。
+- 半写批次取证 `check_api_visual.py capture/verify --verified-subset`；只对已 verified 且有独立 GET 快照的卡取证，不签全批回执。
+- 视觉/活动进度与交付工具：`visual_progress.py`、`activity_progress.py`、`run_with_activity.py`、`deliver.py`，供 Memo Studio 显示检查和调试状态，不改变门禁结论。
+- 预览渲染器降低并发、增强超时/缓存与官网 Web 卡面支持，供检查平台与本地预览交接。
+
+### 变更
+
+- 统一系列同步入口 `references/series-sync.md`，更新检查 `scripts/check_updates.py` 与测试；维护收尾走 `maimemo-publisher` 本地 Beta 与三端同步。
+- `UploadTask`、journal 与媒体回读流程按新批次证据和 `source_material` 语义收敛；写前要求单实例锁、启动首行和心跳。
+
+### 修复
+
+- Windows `os.replace` 瞬时占用重试，避免 journal/进度写入中途退出。
+- 身份摘要覆盖 `source_material`，避免带该字段的任务被误判为 `root_identity_changed`。
+
 ## v4.0.11-beta.1 — 2026-12-01
 
 影响面：memo-cardest（SKILL.md、README、API 批量入口与门禁、TXT/API 视觉验收、检查平台交接、预览渲染器、UploadTask、活动状态与回归测试）

@@ -86,6 +86,16 @@
       "marketplace_listing": null,
       "version_url": "https://raw.githubusercontent.com/Cognifair/memo-cardlink/main/version.json"
     }
-  ]
+  ],
+  "series_self": {
+    "id": "memo-cardest",
+    "name": "墨卡大师 Memo-Cardest",
+    "capability": "核心制卡：知识拆解、题型、正文语法与牌组操作",
+    "install_source": "github_public_repository",
+    "repository_url": "https://github.com/Cognifair/memo-cardest",
+    "repository_branch": "main",
+    "marketplace_listing": null,
+    "version_url": "https://raw.githubusercontent.com/Cognifair/memo-cardest/main/version.json"
+  }
 }
 ```

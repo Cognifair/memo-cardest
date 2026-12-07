@@ -1,16 +1,20 @@
 """No credentials/network: simulated writers and mock client witnesses, real production gates."""
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import unittest
 from unittest.mock import Mock, patch
 
 import api_batch_gate as gate
 import change_journal as cj
 import check_api_visual as g4
+from deliver import scope_sha256
 from test_check_visual_media import swatch
 from test_media_safety import make_docx
 from upload_task import UploadTask, WriteResult
@@ -47,6 +51,37 @@ def write_fixture(task, key):
     confirmed = WriteResult("confirmed", "mock-" + key)
     task.execute_write(key, lambda: 201, lambda _: confirmed)
     task.verify(key, lambda: dict(body, card_id=confirmed.card_id))
+
+
+@contextmanager
+def prewrite_fixture(journal):
+    """Synthetic loopback fixture: test the production check, not the renderer."""
+    txt, _, bind, count = gate.prewrite_inputs(journal)
+    path = gate.gate_dir(journal) / "api-prewrite-handoff.json"
+    row = dict(schema=2, purpose="api-prewrite", txt_sha256=gate.file_sha(txt), proof_sha256="a" * 64,
+               bindings={"binding_sha256": bind}, reviewed_cards=count, token="1" * 32, painted_media="b" * 64)
+    health = dict(txt_sha256=row["txt_sha256"], token=row["token"],
+                  media_sha256=row["painted_media"], scope_sha256=scope_sha256(row))
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            self.send_response(200 if self.path == "/handoff-health" else 404)
+            self.end_headers()
+            self.wfile.write(json.dumps(health).encode("ascii"))
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        row["preview_url"] = f"http://127.0.0.1:{server.server_port}/"
+        cj.save(path, row)
+        thread = Thread(target=lambda: server.serve_forever(poll_interval=.02), daemon=True)
+        thread.start()
+        try:
+            yield path
+        finally:
+            server.shutdown()
+            thread.join()
 
 
 def mock_client_receipt(root, verdict="pass"):
@@ -139,7 +174,7 @@ class ApiBatchGateTests(unittest.TestCase):
             gate.save_new(snapshots, {"schema": 1, "cards": {}})
             with self.assertRaisesRegex(ValueError, "pilot_needs_exact_staged_independent_get"):
                 gate.expansion_basis(journal, gate.read(journal), binding)
-            with task_for(journal) as task:
+            with prewrite_fixture(journal), task_for(journal) as task:
                 write_fixture(task, "q1")
                 original = gate.read(snapshots)
                 before = gate.expansion_basis(journal, gate.read(journal), binding)
@@ -168,6 +203,7 @@ class ApiBatchGateTests(unittest.TestCase):
             ):
                 gate.approve_local(journal, home / "report.json", proof)
                 review.assert_called_once()
+            self.enterContext(prewrite_fixture(journal))
             with task_for(journal) as task:
                 write_fixture(task, "q1")
                 self.assertEqual(set(gate.read(gate.snapshots_path(journal))["cards"]), {"q1"})
@@ -191,6 +227,38 @@ class ApiBatchGateTests(unittest.TestCase):
             state["items"][1]["expected"]["content"] += "差异"
             with self.assertRaisesRegex(ValueError, "g4_bound_scope_changed"):
                 gate.authorize(journal, state, "q2")
+
+    def test_no_send_without_live_full_batch_handoff_for_the_exact_projection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan, frozen, journal = setup(root)
+            home = gate.stage(journal, plan, frozen)
+            gate.save_new(home / "local.json", {"binding_sha256": gate.file_sha(home / "binding.json")})
+            send = Mock()
+            txt = home / "prewrite.txt"
+            original = txt.read_bytes()
+            self.assertIn("题2".encode("utf-8"), original)  # Q2 is not a pilot.
+            self.assertIn(b"demo-chapter", original)
+            def reject(reason):
+                with task_for(journal) as task:
+                    with self.assertRaisesRegex(cj.JournalError, reason):
+                        task.execute_write("q1", send, lambda _: WriteResult("confirmed", "mock-q1"))
+                send.assert_not_called()
+                self.assertEqual(gate.read(journal)["items"][0]["status"], "planned")
+
+            reject("g4_prewrite_creator_handoff_required")
+            with prewrite_fixture(journal) as receipt:
+                txt.write_bytes(original + b"\n")
+                reject("g4_prewrite_inputs_missing_or_changed")
+                txt.write_bytes(original)
+                row = gate.read(receipt)
+                cj.save(receipt, dict(row, proof_sha256="c" * 64))
+                reject("g4_prewrite_creator_handoff_required")
+                cj.save(receipt, row)
+            reject("g4_prewrite_creator_handoff_required")
+            with prewrite_fixture(journal), task_for(journal) as task:
+                task.execute_write("q1", send, lambda _: WriteResult("confirmed", "mock-q1"))
+                send.assert_called_once_with()
 
     @unittest.skipUnless(os.environ.get("MEMO_API_PILOT_E2E"), "requires official offline renderer cache and Chrome")
     def test_real_local_screenshots_and_preview_expansion_with_simulated_api(self):
@@ -228,6 +296,15 @@ class ApiBatchGateTests(unittest.TestCase):
         gate.save_new(pilot_review, receipt(local))
         next_step("record_local")
         gate.approve_local(journal, local["report"], pilot_review, 375)
+        next_step("prewrite_capture")
+        prewrite = run("check_txt_visual.py", "capture", home / "prewrite.txt", "--plan", home / "prewrite-plan.json",
+                       "--output", root / "prewrite-shots", "--member", "pro", "--offline", "--width", 375, code=3)
+        self.assertEqual(len(next_step("prewrite_review")["review_queue"]), 2)
+        gate.save_new(root / "prewrite-review.json", receipt(prewrite))
+        cmd = next_step("prewrite_handoff")["next"]["argv"]
+        before_write = run("deliver.py", *cmd[3:], code=0)
+        self.assertEqual(before_write["status"], "ready_for_confirmation")
+        self.assertEqual(next_step("pilot_write")["prewrite_preview_url"], before_write["preview_url"])
         with task_for(journal) as task:
             write_fixture(task, "q1")
         common = ("--plan", plan, "--journal", journal, "--snapshots", gate.snapshots_path(journal), "--width", 375)

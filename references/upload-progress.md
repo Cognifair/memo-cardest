@@ -25,7 +25,9 @@ from upload_task import UploadTask, WriteResult
 
 # adapter 的实现来自本次核实的 API 定义。以下代码不是执行授权。
 with UploadTask.open(journal_path, execution=adapter.execution_plan) as task:
-    outcome = task.execute_write(key, lambda: adapter.send(item), adapter.classify)
+    read_before_update = adapter.fetch_update_baseline if item["operation"] == "update" else None
+    outcome = task.execute_write(key, lambda: adapter.send(item), adapter.classify,
+                                 fetch_baseline=read_before_update)
     if outcome.kind == 'confirmed':
         current = next(i for i in task.snapshot()['items'] if i['key'] == key)
         task.verify(key, lambda: adapter.fetch_snapshot(current))
@@ -33,7 +35,15 @@ with UploadTask.open(journal_path, execution=adapter.execution_plan) as task:
 
 实际使用参考完整示例，它会用 receipt 后的清单条目及绑定 ID 调用 GET。适配器的 `classify(response)` 返回 `WriteResult('confirmed', real_card_id)`、`WriteResult('rejected')` 或 `WriteResult('uncertain')`。不能仅凭一个任意 HTTP 状态码认定未发生写入；超时、返回丢失、无法解析成功响应、含义不明的 5xx 都不能标明确拒绝。回读失败保留 written/uncertain，不标 verified。
 
-`begin` 必须成功落盘后才调用 send。固定模块不发 HTTP、不读取凭证、不猜 API 字段；回读回调必须实际发起独立 GET，不能返回预期内容、缓存或 POST 响应。章节 GET 如需要 `with_cards=true`，适配器必须显式携带并核验返回的成员关系；缺少列表要报错，不能填假快照。创建／修改正文时，为 `task.verify(..., visual_snapshots=path)` 指定任务内独立文件，保存同一次 GET 供 [API 视觉验收](api-visual-gate.md)；快照保存失败，只重做 GET 补证，不重复发写请求。
+`begin` 必须成功落盘后才调用 send。创建/修改正文的 `begin` 核对活的[写前平台](creator-preview.md#写前交接)；CLI 不替代聊天交接和本次用户确认。固定模块不发 HTTP、不读取凭证、不猜 API 字段；回读回调必须实际发起独立 GET，不能返回预期内容、缓存或 POST 响应。章节 GET 如需要 `with_cards=true`，适配器必须显式携带并核验返回的成员关系；缺少列表要报错，不能填假快照。创建／修改正文时，为 `task.verify(..., visual_snapshots=path)` 指定任务内独立文件，保存同一次 GET 供 [API 视觉验收](api-visual-gate.md)；快照保存失败，只重做 GET 补证，不重复发写请求。
+
+### 修改已有卡：写前实时版本门禁
+
+制作候选前，用线上 GET 冻结 `baseline`：牌组、章节、卡片 ID、逐字正文、语法版本，加上接口返回的整数 `revision`。只在 `baseline` 加版本；`expected` 和写后回读格式不变。已有未写清单若缺版本，不允许把新查到的版本补到旧正文上：重新取原始快照、重做候选与审查，另建受审清单。
+
+每次修改（包括明确拒绝后的授权重试）必须提供 `fetch_baseline(deck_id, card_id)`。适配器按这两个 ID 现场请求官方 API，返回上述六项；章节以实际章节成员列表为准，不能从候选回填。先完成限流等待，再进写入流程；GET 后不要在 send 中排队、批量缓存或做其他耗时工作。门禁在原件、试卡等检查后，持锁再次取线上快照并精确比较。请求失败、缺字段或任一项不同，停止当前执行器，不发写请求、不记为不确定的写入。创建和移卡不适用这条正文版本门禁。
+
+同一卡的改动优先合并成一次提交。需要再改时，从最新线上状态重新生成并核验候选，不能重用旧候选或替旧候选刷新版本。官方更新接口未公开条件写入参数；本地锁和现场 GET 无法排除两次请求间来自客户端或外部工具的并发。写后仍须独立 GET 和原有视觉验收。
 
 ## 登记和恢复
 
@@ -62,7 +72,8 @@ with UploadTask.open(journal_path, execution=adapter.execution_plan) as task:
 
 ```python
 task.retry_rejected(key, send, classify, authorized=True,
-                    max_retries=3, retry_after_seconds=retry_after)
+                    max_retries=3, retry_after_seconds=retry_after,
+                    fetch_baseline=read_before_update)
 ```
 
 每次调用只重试一次，历史中已有重试会占用上限；参数不是自动循环开关。必须遵守本次实时频控与 Retry-After，超过上限停止。`pause('rate_limit'|'network_wait'|'paused')` 是上下文管理器，等待时继续心跳，退出后重新采集 ETA 样本。低层 CLI `retry-rejected` 也要求 `--authorize-retry`，只允许 failed→planned。

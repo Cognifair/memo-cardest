@@ -90,13 +90,15 @@ class ApiVisualTests(unittest.TestCase):
     @staticmethod
     def write(path, reads, items):
         cj.mutate(path, "init", plan=dict(task_id=path.stem, account_alias="mock", items=[
-            dict(key=key, operation="create" if baseline is None else "update", baseline=baseline,
+            dict(key=key, operation="create" if baseline is None else "update",
+                 baseline=None if baseline is None else dict(baseline, revision=7),
                  expected={**actual, "card_id": actual["card_id"] if baseline else None}, source_material="non_docx")
             for key, baseline, actual in items]))
         # Builds legacy readback fixtures; gate behavior is covered independently.
         with patch("api_batch_gate.authorize"), UploadTask.open(path, registry=path.parent / "registry", allow_custom_registry=True) as task:
-            for key, _, actual in items:
-                task.execute_write(key, lambda: None, lambda _: WriteResult("confirmed", actual["card_id"]))
+            for key, baseline, actual in items:
+                task.execute_write(key, lambda: None, lambda _: WriteResult("confirmed", actual["card_id"]),
+                                   fetch_baseline=(lambda d, c: dict(baseline, revision=7)) if baseline else None)
                 task.verify(key, lambda: actual, visual_snapshots=reads)
 
 

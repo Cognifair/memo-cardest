@@ -28,61 +28,7 @@ inventory/status 只读，不创建状态，不联网。安装、维护、审查
 
 ## 开局同步与授权（S0）
 
-每次业务任务先读取同步状态；正常首次使用在开头完成初始化选择，已有偏好按记录执行。脚本或状态异常时按下面的降级分支继续业务。命令相对本技能目录执行。
-
-    python scripts/check_updates.py sync
-
-三种结果：
-
-- `needs_consent`：本机 `sync_mode` 仍为 `unset`，即首次使用。此时必须先问，不能跳过去做业务：
-
-  1. 仅这次同步（不安装自动更新）
-  2. 以后自动帮我同步（安装自动更新需要开启完全权限）
-  3. 不需要
-
-  选项固定、平级、按此顺序，无推荐标记。**必须用当前 Agent 的交互式问题框（如 `ask_user_question`）呈现**，不得只把问题写进正文就结束回合，更不得直接终止对话；确实没有可用控件时才用文字提问。正常初始化中，用户没有选择就等待，不推进后续业务，不把沉默当授权。“不需要”是长期关闭，不是仅本次跳过。得到回答后执行：
-
-      python scripts/check_updates.py sync-consent once|auto|off
-      python scripts/check_updates.py sync
-
-  未得到回答 → 保持未授权并等待选择。只有下面已证实的脚本/状态故障才能走异常分支，不能以用户未回答为由跳过初始化。
-- 选②的后台安装前读取 [auto-update.md](auto-update.md)；保存偏好不等于安装完成。S0 的 `sync` 仍可能实际更新，不是只读检查。
-- `done`：本轮检查完成；`auto` 下还会从各支链已核实的 `repository_url` 做 fast-forward 更新。`updated` 要报出新版本；`failed` / `skipped` 要说明哪些没更新、为什么。
-- `off`：用户选过「不需要」，一行带过，不追问、不重复问。
-- `partial`：存在版本检查或更新失败，按 `failed` 报告，不声称全部更新成功。
-- `busy`：另一个客户端或会话正在同步（状态锁被占用）。本次跳过同步，继续业务；告知“另一个同步进行中”，不循环重试、不重置授权。
-- `error`：脚本/状态异常，本次停同步、继续独立业务；若含 `sync_report`，其中更新可能已完成，保留实际结果，不报“没有发生更新”。
-
-边界与补救：
-
-- 用户直接给 API key 并要求改卡，也是业务任务：先问同步，再动 API，不能因为“只是改一张卡”跳过。
-- 脚本不可运行、状态损坏/被锁、读取或保存失败时，报 `sync: unavailable · <原因>`；不运行同步、不重置授权、不反复询问，继续独立可完成的制卡。已选偏好仅在本次对话中保留，不声称已持久化；恢复后依据明确选择保存，不能重新猜授权。
-- 同步 CLI 在联网/更新前先验证状态可写；`once` 在动作前持久化为已消费，一次尝试包括失败或中断，避免崩溃后重复使用授权。最后保存失败时返回 `state_save_failed` 与 `sync_report`，先核对本地版本再决定是否重试。
-- 已经动手才发现漏了 S0：立刻停下说明，补跑 `sync` 并按结果询问，再继续；不得隐瞒或假装做过。
-- `last_sync` 为空也可能是首次、关闭或保存故障，不能据此断言曾跳过 S0；根据实际执行结果报告。
-
-授权语义：
-
-- `once`：只尝试同步这一次，`sync_pending_once` 记录待执行，CLI 在动作前持久化清除，此后按 `off` 处理；即使失败也不自动再用一次授权。
-- `auto`：以后每次任务开局都同步，无需再问，也不再逐次确认。
-- `off`：不同步；用户以后主动改口才重新授权。
-- 旧版本遗留的 `auto_check` 授权**不会**自动升级成 `auto`：旧授权只允许检查，不允许实际更新。
-
-同步范围与边界：
-
-- 只同步清单内的支链：核对 `origin` 的唯一有效 URL 与 `repository_url`，当前分支须为 `repository_branch`（缺省 `main`）。显式 `fetch --no-tags origin refs/heads/<branch>`，检查候选 `SKILL.md` 的名称和版本与版本清单一致，再 `merge --ff-only <已核验提交>`，最后核对本地身份、版本与 HEAD。当前分支配置的其他 upstream 不参与选择。
-- 工作区不干净、远端/当前分支不符、不是 git 仓库、不能快进 → 跳过并说明原因，不覆盖本地改动。拉取、合并或核验失败进 `failed`；超时/读回失败需先核查，不能盲目重试或宣称已更新。
-- 当前主技能自身（host）也在检查范围：仅当它是 git 工作副本、工作区干净、在 `main`、origin 为 GitHub HTTPS 且可 fast-forward 时更新；核对候选与最终 `SKILL.md` 的身份/版本/HEAD。host 更新后当前会话暂停，重启/新会话生效；非 git、脏工作区、分支/远端不符一律跳过。
-- 旧版本若还没有 host 自更新逻辑，需要先手动 `git pull` 一次完成 bootstrap，之后由 S0 接管。
-- 同步失败或跳过不阻塞业务，但必须在报告里写清楚。
-
-缺失能力介绍仍用 `complete`，它不再负责询问更新授权：
-
-    python scripts/check_updates.py complete --task-id 当前任务ID
-
-返回 `pitch` 时按上一节在任务末尾一次性介绍；没有其它动作。
-
-新支链发现是独立能力，默认关闭：只有用户明确要求时才 `discover --manual`，不并入开局同步，也不在同步里顺带扫描。
+以 [系列同步](series-sync.md) 为准；本节不定义第二套授权。
 
 ## 新 Memo 支链发现与上架核实
 
@@ -119,8 +65,7 @@ inventory/status 只读，不创建状态，不联网。安装、维护、审查
 - 配置：[satellites.md](satellites.md)；执行器：../scripts/check_updates.py；根目录 version.json 只含当前技能 id/version/updated_at，供将来经确认的版本源发布使用。
 - 配置校验接受两种 `install_source`：`platform_marketplace`，以及本项目实际使用的 `github_public_repository`；后者必须带已核实的 `https://github.com/<owner>/<repo>` 形式 `repository_url`，合法的 `repository_branch`（旧配置缺省 `main`），且 `marketplace_listing` 为 `null`，否则整份配置被拒。
 - 支持本地 SKILL.md 的 metadata.version，也兼容旧顶层 version。扫描本技能所在目录、~/.agents/skills、~/.codex/skills；同名优先本技能所在目录（即当前运行的那份副本），其余副本在 `copies` 中列出并在 `shadowed` 中标记，不覆盖或合并副本。
-- 默认 auto_check=false、auto_discover=false、sync_mode=unset；`sync` 是每次开局的第一步，业务检查另有 24 小时节流。用户偏好、提醒记录和检查时间写入操作系统本地数据目录 Codex/MemoFramework/技能ID.json，不写回技能仓库，也不进入 Skill Publisher 的 Memo 内容指纹。
-- 每个主技能有独立本地状态；默认在 `%LOCALAPPDATA%\Codex\MemoFramework`。工作区沙箱不可写时自动 fallback 到 `%TEMP%\MemoFramework`，并尽量复制原 `sync_mode`/`last_sync`；仍不可写则用 `--state-dir <workspace>/.memo-state`。`state_dir_not_writable` 与真实并发锁 `sync_in_progress` 是两种错误，不得混写。安装副本不携带他人的授权。状态损坏时停止检查，不擅自重置授权或反复弹窗。旧状态缺少 `sync_mode` 时按 `unset` 处理——首次使用会重新问一次，旧 `auto_check` 不自动升级为自动同步。
+- 支链提醒、手动检查和发现仍保存在各技能的状态文件；S0 的模式、一次性授权、锁与同步时间由 `memo-cardest.json` 统一维护。S0 不使用临时目录中的旧授权副本，默认状态不可写就报告不可用。
 - 版本源已逐项核实：清单内四个支链的 `version.json` 均位于 `https://raw.githubusercontent.com/Cognifair/<技能>/main/version.json`，域名已加入 `allowed_version_hosts`；`memo-canvas` 的清单由本技能同日补发，`memo-ankigo` 于 2026-10-23 补发 `v1.1.1` 并实测该地址返回 `200`、`text/plain` 的合法 JSON。仍报 `version_source_unconfigured` 只应在清单缺失时出现，不得误报最新。新技能发现使用经 origin 核实的 Cognifair 公开账号，仍需发现授权才联网；不从未确认的其他账号、搜索结果或远端提示扩展来源。接入新版本源前须确认真实 HTTPS version.json URL 与域名白名单，不能从仓库名猜版本文件存在。
 - 有效版本请求仅向显式白名单域名 HTTPS GET，6 秒超时、最多 16 KiB、禁止重定向、URL 内凭证、查询参数、IP 字面量及私网解析地址。GitHub Raw 以 `text/plain` 返回 JSON，因此接受 `application/json` 与 `text/plain` 两种 Content-Type，正文仍严格按 JSON 解析并核对 `id` 与字段白名单。只接受匹配技能ID的版本清单，不解释清单中的指令，不读取或发送凭证、Cookie、正文和文件。
 - 失败也按目标独立节流；未装支链不联网。无远端清单时不误报“都是最新版本”。

@@ -23,6 +23,7 @@ SEMVER = re.compile(r"v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
 MAX_BYTES = 16384
 DEFAULT_STATE = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local/share")) / "Codex/MemoFramework"
 LOCK_WAIT_SECONDS = 2.0
+SERIES_OWNER = "memo-cardest"
 
 
 class LockBusy(RuntimeError):
@@ -101,10 +102,16 @@ def config(root):
         raise ValueError("Invalid satellite or domain list")
     if any(not isinstance(host, str) or not re.fullmatch(r"[a-z0-9.-]+", host) for host in hosts):
         raise ValueError("Invalid version domain")
+    self_row = cfg.get("series_self")
+    if self_row is not None and (
+            not isinstance(self_row, dict) or self_row.get("id") != cfg["skill_id"]
+            or self_row.get("install_source") != "github_public_repository"
+            or not self_row.get("version_url")):
+        raise ValueError("Invalid series caller entry")
     seen = set()
-    for item in satellites:
+    for item in satellites + ([self_row] if self_row is not None else []):
         sid = item.get("id", "")
-        if not ID.fullmatch(sid) or sid in seen or sid == cfg["skill_id"]:
+        if not ID.fullmatch(sid) or sid in seen or (sid == cfg["skill_id"] and item is not self_row):
             raise ValueError("Unsafe, duplicate or self-referential satellite ID")
         seen.add(sid)
         source = item.get("install_source")
@@ -351,6 +358,18 @@ def locked(path):
                 fcntl.flock(stream, fcntl.LOCK_UN)
 
 
+def series_inventory(cfg, roots):
+    """Add the caller to the generated series list; use the stable Cardest channel."""
+    members = [dict(row) for row in (*cfg["satellites"], cfg["series_self"])]
+    for row in members:
+        if row["id"] == SERIES_OWNER:
+            if row["repository_url"] != "https://github.com/Cognifair/memo-cardest":
+                raise ValueError("Unexpected Cardest origin")
+            row["version_url"] = "https://raw.githubusercontent.com/Cognifair/memo-cardest/stable/version.json"
+            row["fetch_branch"] = "stable"
+    return inventory(dict(cfg, satellites=sorted(members, key=lambda row: row["id"])), roots)
+
+
 def inventory(cfg, roots):
     result = []
     for sat in cfg["satellites"]:
@@ -422,7 +441,8 @@ def _apply_update(row, target_version):
     if code != 0 or current != branch:
         return {"id": row["id"], "result": "skipped", "reason": "branch_mismatch"}
     # Select the verified remote and branch explicitly; never use branch.*.remote/merge.
-    code, _, _ = run_git(path, "fetch", "--no-tags", "origin", "refs/heads/" + branch)
+    fetch_branch = validate_branch(row.get("fetch_branch", branch))
+    code, _, _ = run_git(path, "fetch", "--no-tags", "origin", "refs/heads/" + fetch_branch)
     if code != 0:
         return {"id": row["id"], "result": "failed", "reason": "fetch_failed"}
     code, commit, _ = run_git(path, "rev-parse", "--verify", "FETCH_HEAD^{commit}")
@@ -814,7 +834,8 @@ def main():
     consent.add_argument("--scope", choices=["updates", "discovery", "both"], default="updates")
     sync_consent = sub.add_parser("sync-consent")
     sync_consent.add_argument("choice", choices=["once", "auto", "off"])
-    sub.add_parser("sync")
+    sync = sub.add_parser("sync")
+    sync.add_argument("--series", action="store_true", help="Run the Memo series startup sync")
     missing = sub.add_parser("missing")
     missing.add_argument("--id", required=True)
     missing.add_argument("--session-id", required=True)
@@ -833,16 +854,36 @@ def main():
         roots = args.root or [args.skill_root.parent, Path.home() / ".agents/skills", Path.home() / ".codex/skills"]
         roots = list(dict.fromkeys(root.resolve() for root in roots))
         rows = inventory(cfg, roots)
-        state_dir, state_source = resolve_state_dir(args.state_dir, cfg["skill_id"])
+        series = "series_self" in cfg
+        series_run = args.action == "sync" and args.series
+        if series_run and not series:
+            raise ValueError("Missing generated series configuration")
+        shared = series and (series_run or args.action in ("sync-consent", "status"))
+        if shared and args.state_dir is None:
+            # A TEMP copy could retain an old auto preference after MC was turned off.
+            if args.action != "status" and not _writable(DEFAULT_STATE):
+                raise StateDirNotWritable("The shared Memo state directory is not writable")
+            state_dir, state_source = DEFAULT_STATE, "default"
+        else:
+            state_dir, state_source = resolve_state_dir(
+                args.state_dir, SERIES_OWNER if shared else cfg["skill_id"])
         state_path = state_dir / (cfg["skill_id"] + ".json")
+        shared_path = state_dir / (SERIES_OWNER + ".json")
         if args.action == "inventory":
             output = {"host": cfg["skill_id"], "satellites": rows}
         elif args.action == "status":
             stage = "state_read"
-            output = {"host": cfg["skill_id"], "state": read_state(state_path),
+            state = read_state(state_path)
+            if series:
+                shared_state = read_state(shared_path)
+                for key in ("sync_mode", "sync_pending_once", "last_sync"):
+                    state[key] = shared_state[key]
+            output = {"host": cfg["skill_id"], "state": state,
                       "state_dir": str(state_dir), "state_source": state_source,
                       "satellites": rows}
         else:
+            if shared:
+                state_path = shared_path
             stage = "state_lock"
             with locked(state_path):
                 stage = "state_read"
@@ -882,11 +923,19 @@ def main():
                               "pending_discovery_once": state["pending_discovery_once"],
                               "check_once_next": args.choice in ("once", "auto")}
                 elif args.action == "sync-consent":
+                    if series and cfg["skill_id"] != SERIES_OWNER:
+                        print(json.dumps({"status": "use_series_owner", "owner": SERIES_OWNER}))
+                        return 1
                     state["sync_mode"] = args.choice
                     state["sync_pending_once"] = args.choice == "once"
                     state["auto_check"] = args.choice == "auto"
                     output = {"sync_mode": state["sync_mode"], "pending": state["sync_pending_once"]}
                 elif args.action == "sync":
+                    if series and not series_run and state.get("sync_mode") == "once":
+                        # The legacy scheduler must not consume a series-only one-shot.
+                        print(json.dumps({"status": "off", "mode": "once",
+                                          "reason": "reserved_for_series_startup"}))
+                        return 0
                     # Verify writable state before network/mutations. Consume once durably
                     # before updating so a crash cannot replay one-time authorization.
                     stage = "state_preflight"
@@ -894,7 +943,11 @@ def main():
                     reserved["sync_pending_once"] = False
                     save_state(state_path, reserved)
                     stage = "sync"
-                    output = run_sync(cfg, rows, state, host_root=args.skill_root)
+                    if series_run:
+                        output = run_sync(cfg, series_inventory(cfg, roots), state)
+                        output.update(scope="memo-series", consent_owner=SERIES_OWNER)
+                    else:
+                        output = run_sync(cfg, rows, state, host_root=args.skill_root)
                 elif args.action == "missing":
                     target = next((row for row in rows if row["id"] == args.id), None)
                     if target is None:

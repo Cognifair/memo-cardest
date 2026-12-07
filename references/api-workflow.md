@@ -14,7 +14,7 @@
 2. 新建目标牌组若无官方接口，请学习者自行创建；不要猜创建路由或换成逆向 Web API。章节创建等额外动作须在用户请求范围内。
 3. 改卡前读最新完整正文、语法版本和更新时间；保存不含凭证的本地基线。模板引用读取真实源码和媒体，不能只根据截图猜标签。
 4. 制作本地预览/变更清单，记录源材料稳定键、目标牌组/章节/卡片 ID、旧内容摘要、拟写入的完整内容、媒体映射和处理状态。只针对用户授权目标。卡片创建/修改/移动前完整读取 [change-journal.md](change-journal.md)，用 `scripts/change_journal.py` 建立固定格式清单；媒体映射另存不含凭证的资产清单，不向 journal 塞入额外字段。
-5. 已明确请求准确目标与内容可执行该修改；目标或批量内容尚未确认时，展示少量样卡、预计数量与覆盖范围并等确认。不把“制作技能”或“测试接入”当成写卡授权。
+5. 目标、卡片和章节全部定稿，先完成[全批写前验收与检查平台](creator-preview.md#写前交接)，把链接交用户、确认这批实际操作后才写入（包括试卡、为本批建章和上传资产）。账户验证、路线选择和样卡确认不算写入授权。
 
 ## 创建、更新与媒体
 
@@ -34,7 +34,7 @@ POST /open/api/v1/markji/decks/{deck}/chapters/{chapter}/cards
 {"card":{"content":"完整 Markji 语法文本","grammar_version":3}}
 ```
 
-不要把 `deck` / `chapter` 再放入创建请求体。当天官方 `api_bundle.yaml` 仍把这两个字段列为 body required，但实测重复传入官方长 ID 会返回 HTTP 400 / `common_invalid_param`：`deck not a valid ObjectId`、`chapter not a valid ObjectId`；仅移除可选 `order` 并不能解决。**移卡接口同理：body 只放 `card_ids` 和 `to_chapter_id`，不要再塞 `deck`/`chapter`/`deck_id`/`chapter_id`，否则同样 400 `not a valid ObjectId`。** 遇到同一症状，先核对 URL 的真实目标和远端未新增，再在用户已授权的真实样卡上做一次“仅 card”的最小修复，并回读逐字符核对正文、版本与章节归属。此经验只适用于上述创建/移卡接口，不推断更新、媒体或其他接口也应删除其正文 ID 字段；`order` 的插入行为另行验证。
+不要把 `deck` / `chapter` 再放入创建请求体。当天官方 `api_bundle.yaml` 仍把这两个字段列为 body required，但实测重复传入官方长 ID 会返回 HTTP 400 / `common_invalid_param`：`deck not a valid ObjectId`、`chapter not a valid ObjectId`；仅移除可选 `order` 并不能解决。**移卡接口同理：body 使用 `card_ids` 和 `to_chapter_id`（需要定位时加 `order`），不重复放任何牌组或来源章节 ID。** 遇到同一症状，先核对 URL 的真实目标和远端未新增，再在用户已授权的真实样卡上做一次“仅 card”的最小修复，并回读逐字符核对正文、版本与章节归属。此经验只适用于上述创建/移卡接口，不推断更新、媒体或其他接口也应删除其正文 ID 字段。
 
 **这是官方 schema 与运行时行为的偏差，不是“用户少传了字段”。** 官方 `api_bundle.yaml` 对移卡仍写着 `deck`、`chapter` 为 required；但用 OpenAPI 长 ID 填进 body 会被 ObjectId 校验拒绝。以实际接口和回读为准，不把 schema 的 required 列表当成可执行契约，也不向用户宣称“官方文档完全正确”。
 
@@ -42,7 +42,7 @@ POST /open/api/v1/markji/decks/{deck}/chapters/{chapter}/cards
 
 `card.content` 是完整 Markji 语法字符串。媒体卡按当前 tutuji 指南配套使用整数 `card.grammar_version: 3`，与 content 同级；每次核对最新版本要求。旧卡升级语法版本须用完整正文试验并回读，不仅修改媒体片段。
 
-图片、音频和遮罩先上传，再读取返回的完整、大小写敏感 `file.id`，回填已验证语法。不能截短、解密、替换成长短 ID 的猜测值。卡片引用用真实 `root_id`，不是路径中的 `card.id`；不要混用官方 ID、Web 内部 ID 和引用 ID。
+图片、音频和遮罩先做本地成卡预览和媒体对账，绑定待上传文件；按 [写前交接](creator-preview.md#写前交接) 交平台、确认资产上传后，由上传脚本在发请求前调用 `deliver.require_asset_upload`。上传后用返回的完整、大小写敏感 `file.id` 确定实际语法，复验最终稿、交链接、确认后再写卡。不能截短、解密或猜 ID。卡片引用用真实 `root_id`，不是路径中的 `card.id`。
 
 遮罩需要时先读 tutuji 最新第 6.3 节：最终原图尺寸固定，矩形坐标按原图归一化，`.msk1` 是描述区域的 JSON，不是预览 PNG。图片和遮罩分别上传并保留映射，不生成未经验证的形状类型。
 

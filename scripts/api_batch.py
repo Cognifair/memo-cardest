@@ -86,13 +86,23 @@ def inspect(args, out):
             return step("legacy_batch", ["g4_write_binding_required"],
                         "已有写入历史但无写前绑定：仅独立 GET／历史补验，不补造绑定，不重发。", blocked=True)
         gate.need(not root.exists(), "incomplete_g4_directory_preserve_evidence")
+        if gate.requires_content_review(state):
+            out["checking"] = "content_review"
+            gate.need("content_coverage" in plan, "content_gate_source_inventory_required")
+            if not gate.content_review_path(ledger).is_file():
+                return step("content_review", ["content-review.json"],
+                            "回到原件复扫并逐项核对定稿，保存内容验收回执；禁止试写。",
+                            command("api_batch_gate.py", "content-evidence", *gate_args, *plan_args,
+                                    "--frozen", frozen), blocked=True)
         out["checking"] = "stage"
-        gate.stage_inputs(state, plan_path, frozen)
+        gate.stage_inputs(state, plan_path, frozen, gate.content_review_path(ledger))
         return step("stage", ["binding.json"], "对账整批计划并生成本地试卡。",
                     command("api_batch_gate.py", "stage", *gate_args, *plan_args, "--frozen", frozen))
 
     out["checking"] = "binding"
     _, binding = gate.paths(ledger, state, keys[0])
+    if any(item["status"] == "planned" for item in items.values()):
+        gate.check_content_binding(ledger, state, binding)
     gate.need(binding["full_plan_sha256"] == basis["plan_sha256"], "g4_bound_plan_changed")
     pilots = binding["pilot_keys"]
     gate.need(isinstance(pilots, list) and pilots and len(set(pilots)) == len(pilots)
@@ -122,7 +132,7 @@ def inspect(args, out):
                     command("api_batch_gate.py", "approve-local", *gate_args, "--report", report, "--review", pilot_review))
 
     out["checking"] = "write_evidence"
-    gate.authorize(ledger, state, pilots[0])
+    gate.authorize(ledger, state, pilots[0], writing=False)
     mode = gate.expansion_mode(ledger, state, binding)
     requested = getattr(args, "pilot_review_mode", "preview")
     released = bool(mode and (requested != "client" or mode == "client"))
@@ -168,9 +178,39 @@ def inspect(args, out):
         if stopped:
             return step("write_stopped", ["operator_stop_resolution"],
                         "保持停止；先确认没有在途请求并核对远端，再由操作者决定是否恢复。")
+        out["checking"] = "prewrite_evidence"
+        if not binding.get("prewrite"):
+            return step("legacy_prewrite", ["g4_prewrite_binding_required"],
+                        "原批次缺全批写前绑定。保留 journal 与已写证据；仅核对已写项。未写项须重新对账、建批并验收，不重发。", blocked=True)
+        inputs = gate.prewrite_inputs(ledger, state, binding)
+        handoff = gate.current_prewrite(ledger, inputs)
+        if not handoff:
+            txt, prewrite_plan, _, _ = inputs
+            shots, review = batch / "prewrite-shots", batch / "prewrite-review.json"
+            report = report_path(getattr(args, "prewrite_report", None), shots, "preview-*/report.json", "prewrite_report")
+            if not report:
+                return step("prewrite_capture", ["prewrite_report"], "先用整批拟写定稿取证，尚不可写入试卡。",
+                            command("check_txt_visual.py", "capture", txt, "--plan", prewrite_plan,
+                                    "--output", shots, "--member", "pro", "--width", args.width, *capture_options))
+            raw = txt.read_bytes()
+            queue, report_sha, _, paste_sha = txt_visual.evidence_queue(report, raw, gate.read(prewrite_plan), args.width)
+            review_basis = dict(txt_sha256=gate.sha(raw), plan_sha256=gate.file_sha(prewrite_plan),
+                                report_sha256=report_sha, web_paste_sha256=paste_sha)
+            out.update(review_report=str(report), review_queue=queue, review_binding=review_basis)
+            if not review.is_file():
+                return step("prewrite_review", ["prewrite-review.json"],
+                            "全批逐卡对照来源、实看全部截图和分段，保存观察回执；尚不可写入。")
+            txt_visual.verify_review(review, queue, review_basis["txt_sha256"], review_basis["plan_sha256"],
+                                     report_sha, paste_sha)
+            media_args = ("--media-manifest", args.media_manifest.resolve()) if args.media_manifest else ()
+            return step("prewrite_handoff", ["current_creator_preview"],
+                        "启动全批待写检查平台，把链接交给用户，再确认上传/写入；未交前不试写。",
+                        command("deliver.py", "api-prewrite", *gate_args, "--report", report, "--review", review,
+                                "--width", args.width, *media_args))
+        out["prewrite_preview_url"] = handoff["preview_url"]
         out["eligible_planned_keys"] = planned
         return step("expand" if released else "pilot_write", ["explicit_write_authorization"],
-                    "确认当前用户已明确授权范围；仅对列出的 planned 键用已检查的 UploadTask 写入并独立 GET。")
+                    "先把同批检查平台链接交给用户并确认实际写入范围；仅对已授权的 planned 键用 UploadTask 写入并独立 GET。")
     if not released and requested == "client":
         out["checking"] = "client_pilot"
         if not native.is_file():
@@ -257,7 +297,7 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="action", required=True)
     next_step = sub.add_parser("next", aliases=["status"])
     next_step.add_argument("--batch", type=Path, required=True)
-    for field in ("pilot-report", "preview-report", "visual-report", "visual-txt", "media-manifest"):
+    for field in ("pilot-report", "prewrite-report", "preview-report", "visual-report", "visual-txt", "media-manifest"):
         next_step.add_argument("--" + field, type=Path)
     next_step.add_argument("--width", type=txt_visual.card_width_arg, default=375)
     next_step.add_argument("--offline", action="store_true")

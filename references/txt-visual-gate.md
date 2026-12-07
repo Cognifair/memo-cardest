@@ -1,6 +1,6 @@
-# G4：普通 TXT 的逐卡视觉验收
+# G4：TXT 成品和本地待写稿的逐卡视觉验收
 
-本关只适用于普通本地 TXT 交付。OpenAPI 与 APKG／官网媒体路线按其现有流程；不把这个本地预览当作真实官网页面或手机端验收。没有导入授权，不登录、不上传、不点提交。
+本关适用于普通 TXT、APKG 回填后的最终 TXT，以及 API / APKG / Excel 改卡上传前的本地全批投影。投影只用于验收，不上传；API 写后独立 GET 用 [回读验收](api-visual-gate.md)。本地卡面不是已登录官网或手机端；没有本批授权，不上传或点提交。
 
 在 DSH 会话直接运行本 CLI；`capture`／`verify` 会自动向 Memo Studio 显示「AI视觉检查」。截图进度只数取证完成的卡；「待看图」不等于 AI 已看图，只有回执校验通过才显示通过。不需要另写进度脚本。
 
@@ -12,7 +12,7 @@
 
    运行 `python -B scripts/check_txt_visual.py check-plan "<清单>"`，把输出的 `plan_sha256` 记在本次制卡记录，作为生成前基线。过门禁不等于预期本身完整；逐卡仍须与源材料核对，发现原计划漏项也算自己的错误。
 
-2. **只截最终稿。** 含原生图片引用时先运行 `python -B scripts/check_pic_refs.py "<最终TXT>"`，修复缺 `ID/` 的标签；再由 Memo-TXT 对最终 TXT 执行 `finalize`，修完输出的问题后执行：
+2. **只截本阶段的定稿。** 含原生图片引用时先运行 `python -B scripts/check_pic_refs.py "<最终TXT>"`，修复缺 `ID/` 的标签；可交付的最终 TXT 先由 Memo-TXT 执行 `finalize`，本地待写投影只做取证，不配导入教程。之后执行：
 
    ```text
    python -B scripts/check_txt_visual.py capture "<最终TXT>" --plan "<清单>" --output "<证据目录>" --member <free|pro>
@@ -21,6 +21,8 @@
    默认用本技能自带的 `scripts/markji-preview/markji-preview.cjs`，无需登记开发工作区路径。所需环境为 Windows、Node 24+、Chrome、curl、Python 和 Memo-TXT。仅在信任外部 CLI 时才用 `--renderer` 或 `MARKJI_PREVIEW_CLI` 覆盖。脚本不自动安装工具，不从卡片或网页取得可执行路径。官方 JS／CSS 不随仓库分发；用 `node scripts/markji-preview/markji-preview.cjs --refresh-cache` 单独拉取并验证，失败保留上次快照。Windows 用户明确要求定时刷新时可运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/windows/refresh-preview-task.ps1 -Install`，每天本地时间 04:00 运行（需登录 Windows）。正文只进本机预览。
 
    门禁只收 `--gate --all --official-card` 的全量证据：本地挂载官网 TXT 预览的卡面组件，并记录解析器、组件和样式哈希。截图默认用上次验证通过的快照，不联网刷新；`--offline` 仍可显式指定。没快照或校验失败时先刷新，不循环重试截图。不声称所用快照最新；旧自绘卡面、版本不匹配、主动试取官网失败后的自动回退均不能放行。官网组件在本地画出的现象与手机端实测分开记录。
+
+   `--refresh-cache` 失败仍返回非零，并单独自检已有快照。若提示「已有快照通过本地自检」，用同一最终稿和清单运行 `capture … --offline`，逐卡看图后仍须通过 `verify`。若提示无快照或自检失败，保留未验状态。刷新报错本身不能证明旧快照失效，也不能一律归因于官网换版。
 
    门禁也核对 PNG 宽度与像素检查结果。旧报告没有像素证据或分段为单色时须重截。宽公式、长表格或有手机排版风险时，用 `capture --width 375` 直接做全量窄卡面取证；`verify` 也加同一个 `--width 375`，防止误拿宽屏报告。按实际目标宽度可改为 320–900 CSS px；这不是手机仿真。
 
@@ -64,7 +66,7 @@
 
 ## 本地图片取证
 
-音频卡保留最终稿的真实 Audio 引用。截图检查播放按钮所在面与答案线；`audio_playback_unverified` 只表示实际播放及读音未验。缺 ID 或播放按钮未正确画出仍不能放行。不要删 Audio 来通过门禁。
+音频卡最终稿保留真实 Audio 引用；上传前投影可使用明确只用于本地的编号，先核对原始音频资源。截图检查播放按钮所在面与答案线；`audio_playback_unverified` 只表示实际播放及读音未验。缺 ID 或播放按钮未正确画出仍不能放行。不要删 Audio 来通过门禁。
 
 TXT 和 API 回读共用同一个取证流程：
 

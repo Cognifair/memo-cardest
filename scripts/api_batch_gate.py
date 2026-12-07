@@ -1,6 +1,7 @@
-"""Local authorization for v3 API body writes: frozen source and reviewed pilot."""
+"""Local evidence gates for v3 API body writes, before pilot and expansion."""
 import argparse
 from collections import defaultdict
+from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
@@ -181,6 +182,9 @@ def freeze(plan_path, output):
     plan = read(plan_path)
     plan_cards(plan)
     sources = source_inventory(plan)
+    if "content_coverage" in plan:
+        from content_gate import inventory
+        inventory(plan, sources)
     save_new(output, dict(schema=1, plan_sha256=file_sha(plan_path), sources=sources,
                           media_review=media_inventory(sources)))
 
@@ -216,13 +220,35 @@ def frozen_plan(plan_path, frozen):
     return plan, cards, keys, basis, sources
 
 
-def stage_inputs(state, plan_path, frozen):
+def requires_content_review(state):
+    return any(item["operation"] == "update" for item in state["items"])
+
+
+def content_review_path(journal):
+    return Path(journal).resolve().with_name("content-review.json")
+
+
+def check_content_review(state, plan, plan_path, frozen, basis, sources, receipt):
+    if not requires_content_review(state):
+        return None
+    from content_gate import review
+    need("content_coverage" in plan, "content_gate_source_inventory_required")
+    need(receipt is not None and receipt.is_file(), "content_gate_receipt_required")
+    raw = receipt.read_bytes()
+    review(state, plan, basis, sources, json.loads(raw.decode("utf-8-sig")))
+    return dict(receipt_sha256=sha(raw), plan=str(Path(plan_path).resolve()),
+                plan_sha256=basis["plan_sha256"], frozen=str(Path(frozen).resolve()),
+                frozen_sha256=file_sha(frozen), sources=sources)
+
+
+def stage_inputs(state, plan_path, frozen, receipt=None):
     from check_txt_visual import expected_body
     items = body_items(state)
     plan, cards, keys, basis, sources = frozen_plan(plan_path, frozen)
     need(keys == [i["key"] for i in items] and all(i["status"] == "planned" for i in items),
          "g4_stage_requires_full_original_unwritten_scope")
     need(len({i["expected"]["deck_id"] for i in items}) == 1, "g4_requires_one_target_deck_per_batch")
+    content = check_content_review(state, plan, plan_path, frozen, basis, sources, receipt)
     manifests = {}
     decisions = plan.get("media_decisions", {})
     need(isinstance(decisions, dict) and set(decisions) <= set(sources), "invalid_media_decisions")
@@ -234,12 +260,13 @@ def stage_inputs(state, plan_path, frozen):
         expected = item["expected"]
         check_media_decisions(card, expected["content"], footprint, decisions)
         need(expected["grammar_version"] == 3, "g4_requires_v3")
+        need(not any(c in expected["chapter_id"] for c in "\r\n"), "invalid_visual_target_chapter")
         lines = expected["content"].replace("\r\n", "\n").replace("\r", "\n").strip().split("\n")
         need(lines and not any(re.fullmatch(r"[ \t]*===[ \t]*", x) or x.lstrip().startswith("###")
                                for x in lines), "card_conflicts_with_visual_txt_container")
         expected_body(lines, card, dict(sourceLine=1, sourceLastLine=len(lines)))
     chosen = pilot_indices(cards, items, sources)
-    return cards, keys, basis, items, chosen, manifests, converted
+    return cards, keys, basis, items, chosen, manifests, converted, content
 
 
 def stage(journal, plan_path, frozen):
@@ -247,7 +274,8 @@ def stage(journal, plan_path, frozen):
     import change_journal as cj
     root = gate_dir(journal)
     state = cj.validate_journal(read(journal))
-    cards, keys, basis, items, chosen, manifests, converted = stage_inputs(state, plan_path, frozen)
+    cards, keys, basis, items, chosen, manifests, converted, content = stage_inputs(
+        state, plan_path, frozen, content_review_path(journal))
     root.mkdir(exist_ok=False)
     with (root / "pilot.txt").open("x", encoding="utf-8", newline="\n") as f:
         f.write(f"牌组名称：API 写前试卡\n牌组简介：仅供本地取证\n### {CHAPTER}\n")
@@ -255,10 +283,30 @@ def stage(journal, plan_path, frozen):
             f.write(items[index]["expected"]["content"].strip() + "\n===\n")
     save_new(root / "pilot-plan.json", dict(schema=1, cards=[
         dict(cards[i], card=n) for n, i in enumerate(chosen, 1)]))
+    prewrite_txt, prewrite_plan = root / "prewrite.txt", root / "prewrite-plan.json"
+    sections = defaultdict(int)
+    last_chapter = None
+    projected_cards = []
+    with prewrite_txt.open("x", encoding="utf-8", newline="\n") as f:
+        f.write("牌组名称：API 全批待写稿\n牌组简介：仅供写前本地验收，不是导入文件\n")
+        for card, item in zip(cards, items):
+            target = item["expected"]
+            if target["chapter_id"] != last_chapter:
+                last_chapter = target["chapter_id"]
+                sections[last_chapter] += 1
+                chapter = f"API 目标章 {last_chapter} · {sections[last_chapter]}"
+                f.write(f"### {chapter}\n")
+            projected_cards.append(dict(card, chapter=chapter))
+            f.write(target["content"].replace("\r\n", "\n").replace("\r", "\n") + "\n===\n")
+    save_new(prewrite_plan, dict(schema=1, cards=projected_cards))
     save_new(root / "binding.json", dict(schema=1, identity=identity(state),
         full_plan_sha256=basis["plan_sha256"], pilot_keys=[keys[i] for i in chosen],
         manifests=manifests, converted_media_review=converted, pilot_txt_sha256=file_sha(root / "pilot.txt"),
-        pilot_plan_sha256=file_sha(root / "pilot-plan.json")))
+        pilot_plan_sha256=file_sha(root / "pilot-plan.json"),
+        prewrite=dict(txt_sha256=file_sha(prewrite_txt), plan_sha256=file_sha(prewrite_plan),
+                      original_plan=str(Path(plan_path).resolve()), frozen=str(Path(frozen).resolve()),
+                      frozen_sha256=file_sha(frozen), sources=basis["sources"], cards=len(cards)),
+        **({"content_review": content} if content is not None else {})))
     return root
 
 
@@ -293,18 +341,86 @@ def check_bound_material(item, binding):
         need(binding["manifests"].get(str(doc)) == file_sha(doc), "g4_word_manifest_changed")
 
 
-def authorize(journal, state, key):
+def prewrite_inputs(journal, state=None, binding=None):
+    if state is None:
+        import change_journal as cj
+        state = cj.validate_journal(read(journal))
+    root = gate_dir(journal)
+    path = root / "binding.json"
+    raw = path.read_bytes()
+    current = json.loads(raw.decode("utf-8-sig"))
+    need((binding is None or binding == current) and current["identity"] == identity(state),
+         "g4_bound_scope_changed")
+    basis = current.get("prewrite")
+    need(isinstance(basis, dict), "g4_prewrite_binding_required")
+    txt, plan = root / "prewrite.txt", root / "prewrite-plan.json"
+    checks = ((txt, basis["txt_sha256"]), (plan, basis["plan_sha256"]),
+              (Path(basis["original_plan"]), current["full_plan_sha256"]),
+              (Path(basis["frozen"]), basis["frozen_sha256"]))
+    need(all(file.is_file() and file_sha(file) == expected for file, expected in checks),
+         "g4_prewrite_inputs_missing_or_changed")
+    check_sources(basis["sources"], reason="g4_prewrite_source")
+    return txt, plan, sha(raw), basis["cards"]
+
+
+def current_prewrite(journal, inputs):
+    from deliver import current, scope_sha256
+    txt, _, binding_sha, cards = inputs
+    receipt = gate_dir(journal) / "api-prewrite-handoff.json"
+    try:
+        row = read(receipt)
+        if (row["purpose"] == "api-prewrite" and row["reviewed_cards"] == cards
+                and row["bindings"] == {"binding_sha256": binding_sha}):
+            return current(receipt, file_sha(txt), row["proof_sha256"], scope=scope_sha256(row))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def authorize(journal, state, key, *, writing=True):
     entry = paths(journal, state, key)
     if entry is None:
         return
     root, binding = entry
+    check_content_binding(journal, state, binding)
     item = next(i for i in state["items"] if i["key"] == key)
     check_bound_material(item, binding)
     need((root / "local.json").is_file(), "g4_local_pilot_review_required")
     need(read(root / "local.json")["binding_sha256"] == file_sha(root / "binding.json"),
          "g4_local_pilot_binding_changed")
+    if writing:
+        inputs = prewrite_inputs(journal, state, binding)
+        need(current_prewrite(journal, inputs), "g4_prewrite_creator_handoff_required")
     if key not in binding["pilot_keys"]:
         need(expansion_mode(journal, state, binding), "g4_postwrite_pilot_required_before_expansion")
+
+
+@lru_cache(maxsize=128)
+def source_digest(path, stat_signature):
+    return file_sha(path)
+
+
+def check_content_binding(journal, state, binding):
+    if not requires_content_review(state):
+        return
+    check = binding.get("content_review")
+    need(isinstance(check, dict), "content_gate_write_binding_required")
+    files = ((content_review_path(journal), "receipt_sha256"),
+             (Path(check["plan"]), "plan_sha256"), (Path(check["frozen"]), "frozen_sha256"))
+    need(all(path.is_file() and file_sha(path) == check.get(field) for path, field in files),
+         "content_gate_bound_evidence_missing_or_changed")
+    sources = check.get("sources")
+    need(isinstance(sources, dict) and sources, "content_gate_bound_sources_missing")
+    check_sources(sources, reason="content_gate_bound_source")
+
+
+def check_sources(sources, *, reason):
+    for source in sources.values():
+        path = Path(source["path"])
+        need(path.is_file(), reason + "_missing")
+        stat = path.stat()
+        signature = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        need(source_digest(path, signature) == source["sha256"], reason + "_changed")
 
 
 def eligible_keys(journal, state):
@@ -352,7 +468,7 @@ def expansion_capture_inputs(journals, snapshots, plan_path, plan, plan_sha):
     cards, keys = plan_cards(plan)
     _, binding = paths(ledger, state, keys[0])
     need(binding["full_plan_sha256"] == plan_sha == file_sha(plan_path), "g4_bound_plan_changed")
-    authorize(ledger, state, binding["pilot_keys"][0])
+    authorize(ledger, state, binding["pilot_keys"][0], writing=False)
     basis = expansion_basis(ledger, state, binding)
     rendered, _, mapping = prepare(plan, journals, snapshots, selected=set(binding["pilot_keys"]))
     need([row["key"] for row in mapping] == binding["pilot_keys"], "pilot_scope_mismatch")
@@ -426,7 +542,7 @@ def check_client_receipt(journal, receipt):
     binding = read(root / "binding.json")
     items = {i["key"]: i for i in body_items(state)}
     first = binding["pilot_keys"][0]
-    authorize(journal, state, first)
+    authorize(journal, state, first, writing=False)
     proof = read(receipt)
     need(proof["surface"] in ("markji_web_signed_in", "markji_mobile", "markji_desktop"),
          "real_client_surface_required")
@@ -536,6 +652,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     for action, fields in (("freeze", ("plan", "out")), ("stage", ("journal", "plan", "frozen")),
+                           ("content-evidence", ("journal", "plan", "frozen")),
                            ("media-review", ("journal", "plan")),
                            ("approve-local", ("journal", "report", "review")),
                            ("approve-client", ("journal", "receipt")),
@@ -553,6 +670,14 @@ def main(argv=None):
             freeze(args.plan, args.out)
         elif args.action == "stage":
             result["pilot_dir"] = str(stage(args.journal, args.plan, args.frozen))
+        elif args.action == "content-evidence":
+            import change_journal as cj
+            from content_gate import binding_basis, inventory
+            plan, _, _, basis, sources = frozen_plan(args.plan, args.frozen)
+            state = cj.validate_journal(read(args.journal))
+            units, requirements = inventory(plan, sources)
+            result.update(status="review_required", **binding_basis(state, basis["plan_sha256"]),
+                          source_units=list(units), requirements=list(requirements))
         elif args.action == "media-review":
             import change_journal as cj
             from check_api_visual import plan_cards

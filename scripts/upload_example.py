@@ -22,7 +22,9 @@ def upload(journal_path, adapter, *, task_uuid=None, session_id=None, visual_sna
             if item["status"] == "verified" and (visual_snapshots is None or item["operation"] == "move"):
                 continue
             if item["status"] == "planned":
-                result = task.execute_write(key, lambda: adapter.send(item), adapter.classify)
+                read_before_update = adapter.fetch_update_baseline if item["operation"] == "update" else None
+                result = task.execute_write(key, lambda: adapter.send(item), adapter.classify,
+                                            fetch_baseline=read_before_update)
                 if result.kind != "confirmed":
                     break  # reject/uncertain is not progress success; no blind resend
             elif item["status"] in ("failed", "skipped"):

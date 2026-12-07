@@ -693,9 +693,9 @@ class CliLifecycleTests(unittest.TestCase):
         self.assertEqual(report["status"], "done")
         self.assertEqual(self.run_cli("sync")["status"], "off")
 
-    def main_sync(self):
+    def main_sync(self, *options):
         args = ["check_updates.py", "--skill-root", str(self.skill_root), "--root", str(self.installed_root),
-                "--state-dir", str(self.state_dir), "sync"]
+                "--state-dir", str(self.state_dir), "sync", *options]
         output = io.StringIO()
         with patch.object(sys, "argv", args), redirect_stdout(output):
             code = m.main()
@@ -753,6 +753,44 @@ class CliLifecycleTests(unittest.TestCase):
         self.assertEqual(result["status"], "busy")
         self.assertEqual(result["reason"], "sync_in_progress")
         sync.assert_not_called()
+
+    def test_series_call_uses_cardest_state_and_all_members(self):
+        self.state_dir.mkdir()
+        shared = self.state_dir / "memo-cardest.json"
+        legacy = self.state_dir / "memo-txt.json"
+        m.save_state(shared, dict(m.default_state(), sync_mode="auto"))
+        m.save_state(legacy, dict(m.default_state(), sync_mode="off"))
+        original = legacy.read_bytes()
+
+        def item(sid):
+            return {"id": sid, "name": sid, "repository_url": f"https://github.com/Cognifair/{sid}",
+                    "version_url": f"https://raw.githubusercontent.com/Cognifair/{sid}/main/version.json"}
+
+        cfg = {"skill_id": "memo-txt", "satellites": [item("memo-cardest"), item("memo-test")],
+               "series_self": item("memo-txt")}
+        with patch.object(m, "config", return_value=cfg), patch.object(
+                m, "run_sync", return_value={"status": "done"}) as sync:
+            code, output = self.main_sync("--series")
+        self.assertEqual(code, 0)
+        self.assertEqual(output["scope"], "memo-series")
+        _, rows, state = sync.call_args.args
+        self.assertEqual(state["sync_mode"], "auto")
+        self.assertEqual([r["id"] for r in rows], ["memo-cardest", "memo-test", "memo-txt"])
+        self.assertEqual(rows[0]["fetch_branch"], "stable")
+        self.assertIn("/stable/version.json", rows[0]["version_url"])
+        self.assertEqual(legacy.read_bytes(), original)
+        m.save_state(shared, dict(m.default_state(), sync_mode="off"))
+        with patch.object(m, "config", return_value=cfg), patch.object(m, "fetch_manifest") as fetch:
+            code, output = self.main_sync("--series")
+        self.assertEqual((code, output["status"]), (0, "off"))
+        fetch.assert_not_called()
+        m.save_state(shared, dict(m.default_state(), sync_mode="once", sync_pending_once=True))
+        with patch.object(m, "config", return_value=dict(cfg, skill_id="memo-cardest")), patch.object(
+                m, "run_sync") as sync:
+            code, output = self.main_sync()
+        self.assertEqual((code, output["reason"]), (0, "reserved_for_series_startup"))
+        sync.assert_not_called()
+        self.assertTrue(m.read_state(shared)["sync_pending_once"])
 
 
 class ConfigValidationTests(unittest.TestCase):

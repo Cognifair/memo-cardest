@@ -1,68 +1,50 @@
 ---
 name: memo-cardest
-description: 墨卡大师 Memo-Cardest，把学习材料拆成墨墨记忆卡（Markji），设计题型与正文，经官方 API、TXT 文件或 TXT 加官网 APKG 中转（图片、音频）交付；也处理改卡、牌组、批量删除（DELETE 章）及表格、OCR、卡跳跳、Anki 支线路由。开工先做启动同步。用户说墨卡大师、Memo-Cardest、Memo_Card_Maker、墨墨制卡、墨记制卡，或要求连接墨墨 API、修改牌组卡片时使用。不用于墨墨背单词；仅 OCR 或文档转换使用 memo-mineruocr。
+description: 墨卡大师 Memo-Cardest，把学习材料拆成墨墨记忆卡（Markji），设计题型与正文，经官方 API、TXT 文件或 TXT 加官网 APKG 中转（图片、音频）交付；也处理改卡、牌组、批量删除（DELETE 章）及表格、OCR、卡跳跳、Anki 支线路由。开工先做启动同步。用户说墨卡大师、Memo-Cardest、MC4、Memo_Card_Maker、墨墨制卡、墨记制卡，或要求连接墨墨 API、修改牌组卡片时使用。不用于墨墨背单词；仅 OCR 或文档转换使用 memo-mineruocr。
 metadata:
-  version: "4.0.11-beta.1"
+  version: "4.0.20"
 ---
 
-# 墨卡大师 Memo-Cardest v4.0.11 Beta.1
+# 墨卡大师 Memo-Cardest v4.0.20
+
+<!-- memo-maintenance:begin -->
+**维护收尾**：实际修改本技能文件并验证后，结束前调用 `maimemo-publisher` 执行本地 Beta 升版与同步；冲突就报告阻塞。只读排查、普通业务不触发，同批重试不重复升号，也不授权推送。
+<!-- memo-maintenance:end -->
 
 **适用于任何墨墨记忆卡写卡、改卡、牌组操作或 API 连接请求**——用户没提技能名也算。开工第一件事是 S0，先同步再动卡片。
 
-把学习材料变成可主动回忆、可判分、符合当前 Markji 语法的卡片。调用名 `$memo-cardest`，展示名「墨卡大师 Memo-Cardest」，旧称 `Memo_Card_Maker` 只用于识别意图，不保留旧入口。
+把学习材料变成可主动回忆、可判分、符合当前 Markji 语法的卡片。调用名 `$memo-cardest`，展示名「墨卡大师 Memo-Cardest」，简称「MC4」，旧称 `Memo_Card_Maker` 只用于识别意图，不保留旧入口。
 
 先完成 S0 启动同步，再按任务分流；普通制卡和改正文走适用的 G0–G4。报告实际检查与未验证项，不把跳过的步骤说成已完成。
 
 ## 能力提示与路由
 
-- **AUTO**：「启用 AUTO 模式」或针对整项制卡说「你自己看着办」→ 先读 [AUTO 模式](references/auto-mode.md)。只在本任务内委托普通决策；明确只读、只预览或只交 TXT 仍优先。可选 API，但每次写前必须备妥回滚；日常选择和可延期问题集中到最后汇报。
+- **AUTO**：「启用 AUTO 模式」或针对整项制卡说「你自己看着办」→ 先读 [AUTO 模式](references/auto-mode.md)。只委托本任务的普通决策，不替用户选导入路线或授权写入；明确只读、只预览或只交 TXT 优先。
 
 - **合并牌组**（如“把 A 并到 B”）→ 先读 [独立合并流程](references/merge-decks.md)，不走普通制卡的 G0–G4；读取 API 凭证前仍须读 [凭证规则](references/credentials.md)。先只读盘点，确认目标、合并路线和预览后才写入；AI 不删除源牌组，不调用 DELETE 章流程。
-- 用户问「你能做什么 / 有哪些功能 / 怎么用」时，先读 [references/capability-map.md](references/capability-map.md)，用 6–8 行回答，再问「你想先做哪一件」；不要直接进入 G0 的 API/TXT 路线提问。
+- **已有卡片同章挪位／重排** → 按需读 [OpenAPI 同章重排](references/reorder-cards.md)；沿用 S0、API 写入授权和进度门禁，不走正文制卡流程。
+- **TXT 路线原位修改已有卡正文** → 用 `memo-txt` 的 [官网 Excel 批量修改](references/txt-workflow.md#已有卡正文修改官网-excel)，不走 TXT 新建或 Anki 中转。OpenAPI 改卡不变。
+- 用户问「你能做什么 / 有哪些功能 / 怎么用」时，先读 [references/capability-map.md](references/capability-map.md)，用 6–8 行回答，再问「你想先做哪一件」。
 - 首次使用完成同步选择后，提示一次：
   「你可以直接说：做卡 / 批量删除（DELETE 章） / 表格 / TXT / OCR / 卡跳跳 / Anki 迁墨 / 产品答疑。批量删除是内置能力，不用另装技能。」
   只提示一次，不追问；其他任务不主动播报。
 - 不要把批量删除说成独立技能；它是本技能的 DELETE 章流程。
 
-## S0 启动同步（每次任务第一件事，早于 G0）
+## S0 启动同步（正式业务早于 G0）
 
-先读取同步状态，正常首次使用完成一次初始化选择，再做业务。回复里留一行：`sync: <模式> · <host 结果> · <支链结果>`。脚本命令均相对本技能目录执行，避免把用户工作目录误当技能目录。
-
-- **首次使用**（本机 `sync_mode` 为 `unset`）：先问「要不要开启技能自动同步？① 仅这次同步（不安装自动更新） ② 以后自动帮我同步（安装自动更新需要开启完全权限） ③ 不需要」，等回答。
-  - ①：执行 `sync-consent once`，随后运行 `sync` **一次**；这是唯一由 S0 直接执行更新的选项。
-  - ②：执行 `sync-consent auto`，读取 [references/auto-update.md](references/auto-update.md) 并安装后台任务；安装失败必须报告“自动更新未安装”，可改选①或手动同步。之后 S0 只做 `check`，实际更新交给后台任务。
-  - ③：执行 `sync-consent off`，不检查、不更新。
-  - **所有需要用户选择的地方，统一用当前 Agent 的交互式问题框**；用户没选就不推进；第三项“不需要”会长期关闭同步，用户主动改口前不再询问。
-  - **用户直接给 API key 并要求改卡，同样是业务任务**：先问同步，再动 API。
-  - 脚本不可运行、状态损坏/被锁、授权不能读取或保存：报 `sync: unavailable · <原因>`，本次不同步、不反复询问或重置授权，继续可完成的制卡。
-  - `state_dir_not_writable`：这是沙箱写不了状态目录，不是锁冲突；先尝试 `%TEMP%\MemoFramework` fallback，仍失败用 `--state-dir <workspace>/.memo-state` 或报 unavailable 后继续，不要求完全权限。
-  - **已经动手才发现漏了 S0**：立刻停下补跑，不隐瞒。
-- **每次任务**：
-  - `sync_mode=auto`：运行 `python scripts/check_updates.py check --include-host --manual`。它只读技能文件；状态仍可能记录 `last_checks`。`updates_available` 只报告，实际更新由 `MemoCardestSync` / LaunchAgent 执行；host 有新版时提醒重启，当前会话仍旧。
-  - 如果发现 `updates_available` 但后台任务未安装：只报告，提示安装自动更新或手动 `sync`；不得假装已更新。
-  - `sync_mode=once` 且还有待执行授权：运行 `sync` 一次；`host.result=updated` 时暂停业务并请用户重启/新开会话。
-  - `sync_mode=off`：跳过。
-  - `check` 返回：`up_to_date` 一行带过；`updates_available` 报 host/支链及版本或 commit；`host.skipped` / `host.failed` 说明原因；`partial` / `failed` / `skipped` 说明未更新项；`busy` 说明另一个同步在跑，跳过；`state_dir_not_writable` 按上面的状态目录分支处理；`not_a_git_checkout` 说明是复制安装，给 `git clone` 方式。
-- 更新边界：主技能仅在 git 工作副本、工作区干净、`main`、GitHub HTTPS origin 且可 fast-forward 时更新；支链核对 `origin`、`repository_branch` 并只做 fast-forward；脏工作区、分支不符、非 git 一律跳过。旧版本没有 host 自更新逻辑时，先手动 `git pull` 一次完成 bootstrap。
-- 业务任务必须继续：检查/同步失败或跳过不影响制卡，但报告要写清楚。
+按 [系列同步](references/series-sync.md) 运行。墨卡大师是全系授权入口；独立使用支链也沿用同一设置。纯本地备料、校验和离线测试不触发 S0。不修改现有后台任务。
 
 ## G0 交付路线、会员状态与凭证
 
-AUTO 按其引用自行选择路线和会员字数默认值，不重复问；凭证与写入前置条件不满足时，不写并继续安全分支。以下是普通模式默认流程，明确权限限制对两种模式都有效。
-
-- **路线按 S0 的提问约束确认**（写卡/改卡前；用户已在本会话明确回答过、或明确说“只要 TXT/本地交付”时跳过）：
-  「这次制卡走哪条路线？① 官方 OpenAPI 直接写入（需要专业版与凭证） ② 交付 TXT 文件自行导入 ③ TXT 带图片／音频（登录官网，走 APKG 中转，不用 OpenAPI）」
-  即使消息里提到“接入 API”，也要确认一次，不能靠关键词直接推断路线。
-- **“用我的 API 查看/读取/核对/看样卡”不是交付路线**：它只授权只读 GET，不能推断成 API 写入。只有用户明确选择交付方式才算路线已定。读完后仍要单独问路线；读取成功、凭证存在都不等于写入授权。
-- 用户只说了“用我的 API”而没说明查看还是写入时，按只读查看处理，不要默认 API 交付；留痕 `api_read: <范围>`，再问交付路线。
-- 选 TXT → **先确认/询问会员状态**（用户已说明则跳过）：
+- **需要导入或修改正文且尚未明确路线时，开头只问一次「这次走哪条导入路线？」** 选项固定：① OpenAPI 导入；② TXT 多模态手动导入；③ TXT 多模态脚本导入。只回答「TXT」还没选定；停在路线确认，不先猜。没有提问工具就把这三项列给用户。明确只交文件、只预览不代导或只读时，按已给范围处理，不额外问导入方式。
+- 在本批任务目录的 `delivery-route.json` 留痕：`delivery: openapi | txt-manual | txt-script`、材料/目标范围和用户已选项（不含凭证或写入许可）。转交支技能或续会话先读该记录，同批不再问手动还是脚本。两条 TXT **新建卡**时按媒体自动分流：有需中转的图/音频 → 官网 Anki/APKG；无 → 普通 TXT。**改已有卡**走官网 Excel，见 [TXT 工作流](references/txt-workflow.md)。选路线不是授权；三条都按 G4 先交检查平台，再确认实际上传/写入。
+- “接入 API”“用 API 看样卡/核对”只按约定范围 GET，记 `api_read: <范围>`，不替代 G0 的写入路线选择；凭证存在亦不算。要原位改旧卡或保留 ID 时，不拿 TXT 新建冒充修改。
+- TXT → **先确认会员状态**（用户已说明则跳过；AUTO 未知按非专业版）：
   「你的账号是专业版吗？专业版单卡上限 5000 字符，非专业版 2000；我们按 4500 / 1800 控制。」
-  记录 `member: pro|free` 与 `char_limit: 4500|1800`；不知道时先按非专业版 1800，明确说明。读取 [references/txt-workflow.md](references/txt-workflow.md)，G3 按上限设计，G4 交 Memo-TXT。只说“要 TXT”不授权打开登录会话或上传；明确选官网媒体中转才走 `delivery: txt-web-media`，否则普通文件交付记 `delivery: txt`。两者不读 API 凭证，不把选 TXT 推断成未开通。
-- 选 API → **读取凭证前先完整读 [references/credentials.md](references/credentials.md)**；**不要询问“是不是专业版”**，API 可用即按专业版 `char_limit: 4500`。只有用户本次未指定 key 时才用 `scripts/secret_resolver.py` 查默认凭证；没有 key 就问 key/安全配置，不把会员问题当 API 前置。
+  记录 `member: pro|free` 与 `char_limit: 4500|1800`；不知道时先按非专业版 1800，明确说明。G3 按上限设计，G4 交 Memo-TXT；TXT 导入本身不读 API 凭证。
+- 走 API → **读取凭证前先完整读 [references/credentials.md](references/credentials.md)**；写入路线不问专业版，API 可用即按专业版 `char_limit: 4500`。只有用户本次未指定 key 时才用 `scripts/secret_resolver.py` 查默认凭证；没有 key 就问 key/安全配置。
 - **本次指定凭证优先，不静默覆盖或在失败后切换账户；来源或使用权限不明先澄清。** 只配置用户自己的 key，未经明确同意不持久化；不把凭证写进技能、状态、日志或 Git。
-- API 请求前读取 [references/api-workflow.md](references/api-workflow.md)，按实时文档只读验证权限。凭证失败时停止该账户写入，请用户更新凭证或选择 TXT，不自动改走逆向 Web API；会员状态只按凭证说明的依据报告，不重复询问已明确的信息。
-- TXT 的会员问题只用于字数上限，**不询问/不读取 API 凭证**；已明确回答过就不重复问。API 路线不重复问已由凭证证明的会员状态。
-- **硬规则**：API 路线不向用户询问“专业版/非专业版”；该问题只在 TXT 路线、且仅用于字数上限。路线尚未确认时先确认路线，不要把会员问题和路线问题混在同一批问题里。
+- API 请求前读取 [references/api-workflow.md](references/api-workflow.md)，按实时文档只读验证权限。凭证失败时停止该账户写入，不擅自换凭证或改交付方式。
 - 只审查语法或解释设计、不制卡的请求，跳过本关。
 
 ## G1 目标与范围
@@ -117,6 +99,8 @@ AUTO 可自选样式、题型与切章；章节仍要建计划、过脚本，使
 
 普通本地 TXT、API 创建／修改正文：在批量生成或写入前，从来源独立保存卡片预期清单。分别按 [TXT 门禁](references/txt-visual-gate.md) 和 [API 回读门禁](references/api-visual-gate.md)。不得从最终稿或 API 回读倒推清单。
 
+**API 改已有卡（含单张、续跑和修复）**：先按 [内容验收硬门禁](references/content-acceptance.md) 冻结原文覆盖清单；定稿后回到原件逐段复扫并逐项核销。漏项、错挂、待核、未验或证据过期均不可试写、扩量或换脚本绕过。格式校验、视觉回执和 API 回读不能替代。
+
 建卡／改正文逐项声明材料来源。Word 原题成稿后、API 写入或 TXT 封装前，按 [原题到成卡反向对账](references/media-safety.md#6-原题到成卡的反向对账写入前) 逐卡核对原段落所有媒体的去向、正反面和选项顺序；回读或只查已有 Pic 不能替代。未接受的媒体不生成 Pic，未判明且影响题意的卡暂缓。
 
 API 批量写正文（含接手旧会话）：先运行 `python -B scripts/api_batch.py next --batch <批次目录>`，每完成一步重查；按 JSON 的 `next` 打开对应证据、处理当前一步。入口只读，不会授权、写卡或代签。试卡写后默认由 AI 用检查平台逐卡截图验收，过门禁才可在既有授权内扩量；不请用户代截图、不声称验过真实客户端。用户要求验真实客户端时加 `--pilot-review-mode client`。目录约定见 [批次入口](references/api-batch-entry.md)；仍须通过 [试卡门禁](references/api-pilot-gate.md) 和正式全量 G4。
@@ -131,7 +115,7 @@ API 批量写正文（含接手旧会话）：先运行 `python -B scripts/api_b
 
 [references/designer-style.md](references/designer-style.md) 是桥接说明；`design-toolbox.md` 已降级为历史参考，不再作为默认设计依据。
 - 每张卡有能判分的提取目标；长枚举拆总览 + 分项；用户要求完整背诵时保留完整覆盖。
-- **单卡字数**按 `char_limit` 控制：专业版硬上限 4500、软提醒 4000；非专业版硬上限 1800、软提醒 1600。计数按最终写入的原始 content、UTF-16 单元（中文 1、emoji 通常 2，和前端 length 对齐）；超过硬上限必须拆卡，不静默截断。
+- **单卡字数**按 `char_limit` 控制：专业版硬上限 4500、软提醒 4000；非专业版硬上限 1800、软提醒 1600。计数按最终写入的原始 content、UTF-16 单元（中文 1、emoji 通常 2，和前端 length 对齐）；新建超限需拆卡，原位修改超限则停下调整正文，不拆卡、新建或截断。
 - 题面不给答案线索；解释、助记、相关知识放答案面。
 - 避免全篇粗体、彩虹配色、长空格拉线；保证手机宽度与亮暗模式可读。
 - 图片、音频、遮罩、卡片引用只用真实且获授权的对象；不把本地路径、文件名、URL 伪装成 ID，不复用模板固定 ID。原生图片按 [Pic 引用规则](references/verified-syntax.md#写卡规则) 保留 `ID/` 并做写前语法检查。
@@ -143,11 +127,11 @@ API 批量写正文（含接手旧会话）：先运行 `python -B scripts/api_b
 
 ## G4 验收与交付
 
-**最终稿交制作者看**：上传／导入前的准备工作完成后，按 [检查平台交接](references/creator-preview.md) 用全批定稿启动平台并交可点击链接。API 在正式批量写入前交接；TXT 随最终文件交接、在实际导入前。不等用户主动索要；截图、报告和 Memo Studio 进度不替代这一步。
+**所有正文导入路线的写前门禁**：全批定稿 → 逐卡视觉和来源验收 → 按 [检查平台交接](references/creator-preview.md) 把同一稿的可打开链接交给用户 → 用户确认本批范围和操作 → 才上传/写入（试卡也算写入）。有中转包或待上传的 API 媒体时先验收本地媒体预览、交链接、确认资产上传；回填真实引用后再验收并交接最终稿。无当前回执、稿变了、平台不可达或未授权都停步。官网预览和独立回读是另外的检查。
 
 **API 任务范围**：写前从独立来源清单冻结整项任务应交付的卡片键；每批仍用自己的 journal。单批通过只算批次完成，最终走 [任务级交付](references/creator-preview.md#api-任务级交付)，不以已经写出的批次倒推任务范围。
 
-**成品视觉与交付硬门禁**：普通 TXT 经 Memo-TXT finalize 后按 [TXT 门禁](references/txt-visual-gate.md) 验最终文件；API 创建／修改正文在独立 GET 并比对后按 [API 回读门禁](references/api-visual-gate.md) 验实际回读正文。两条路线都要逐卡看全部分段、对照来源、通过 `verify`，再按 [检查平台交接](references/creator-preview.md) 运行 `deliver.py` 并把输出的可点击链接放进最终回复。发现自身错误须留反馈 Markdown，修后重截。已写入但未通过时报「已写入，视觉未验」；验收过但平台未就绪报「验收通过 · 待交接」。纯移卡和官网媒体路线沿用原流程。
+**成品视觉与交付硬门禁**：TXT 新建卡用 Memo-TXT finalize 和 [TXT 门禁](references/txt-visual-gate.md) 验最终文件；Excel 改卡用同套视觉验收核对实际改动正文，回执绑定定稿 Excel，不交 TXT 导入教程；API 在首笔写入前用 `api_batch.py next` 核对全批待写回执，写后仍按 [API 回读门禁](references/api-visual-gate.md) 验独立 GET 的实际正文。都要逐卡看全部分段、对照来源、通过 `verify`，再运行 `deliver.py` 交可点击链接。发现自身错误须留反馈 Markdown，修后重截。已写入但未通过时报「已写入，视觉未验」；验收过但平台未就绪报「验收通过 · 待交接」。纯移卡不走正文门禁。
 
 API 创建、修改或移动卡片前先读 [上传进度协议](references/upload-progress.md)，接入 `UploadTask`（登记、begin、记录写入与独立回读）。接不上就停下说明进度不可用，不先写。任何自定义 API 写脚本须先过 `scripts/check_api_write_script.py`，不通过就停下重写。
 
@@ -156,7 +140,7 @@ API 创建、修改或移动卡片前先读 [上传进度协议](references/uplo
 交付前读取 [references/quality-and-troubleshooting.md](references/quality-and-troubleshooting.md) 的「发布前检查」并逐条核对；遇到语法或渲染异常时，再读取「根据症状排障」。回复里带勾选结果；未过项标「待验证」，不得写成已完成。
 - API 卡片创建/修改/移动：执行前读取 [references/change-journal.md](references/change-journal.md)，用本地脚本统一记录变更清单与逐项状态；每次写入后独立 GET，归一化字段后运行比对。其余 API 操作沿用原验收；数量、顺序与客户端预览仍需单独核对。写响应不确定先只读核查，禁止盲目重发；脚本不发请求、不自动续跑。
 - 接口成功不等于渲染成功；TXT 生成不等于已导入。没在客户端确认过的写「待客户端预览 / 待导入」，只报告可证实的结果。
-- TXT 文件交付：由 `memo-txt` 运行 `cli.py finalize <TXT> --member <pro|free>`，按同一字数上限（4500/1800）校验并附教程。官网媒体路线由 Memo-TXT 的 `web-media` 执行，默认只预览最终 TXT；获授权才自动提交并回读。网页粘贴正文不冒充已完成文件容器校验，报告区分上传、回填、预览、提交、回读与显示／播放。
+- TXT 按 G0 选定方式交付：手动只交经过门禁的文件、链接和教程，由用户操作；脚本用 Memo-TXT 的回执参数执行已授权导入并回读。网页粘贴正文不冒充完整文件；分别报告中转、回填、预览、提交、回读与显示／播放。
 - 不把 API key、Cookie、会话 token 写进技能、输出文件、日志、Git、截图或示例。
 
 ## 批量删除（DELETE 章交接）

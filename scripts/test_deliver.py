@@ -57,3 +57,35 @@ class DeliverTests(unittest.TestCase):
         with patch("deliver.http.client.HTTPConnection") as connect:
             self.assertFalse(deliver.reachable("http://127.0.0.1:80@evil.test/", "x", "y", "z"))
         connect.assert_not_called()
+
+    def test_excel_binds_same_project_and_exact_workbook(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            txt, report = root / "preview.txt", root / "report.json"
+            workbook, batch = root / "modified.xlsx", root / "batch.json"
+            txt.write_text("Q\n---\nA", encoding="utf-8")
+            report.write_text("{}", encoding="utf-8")
+            workbook.write_bytes(b"mock finalized workbook")
+            digest = deliver.gate.file_sha(txt)
+            plan = {"schema": 1, "preview_sha256": digest, "modified_sha256": deliver.gate.file_sha(workbook),
+                    "changed_card_ids": ["card_a"]}
+            batch.write_text(json.dumps(plan), encoding="utf-8")
+            args = argparse.Namespace(route="txt", media_manifest=None, purpose="xlsx-edit", bind_input=[batch, workbook])
+            with patch("deliver.evidence", return_value=(txt, digest, report, root, "proof", 1)), \
+                    patch("deliver.start_preview", return_value=("http://127.0.0.1:12345/", "nonce")) as start, \
+                    patch("deliver.signal") as signal:
+                result, code = deliver.deliver(args)
+                self.assertEqual((code, result["status"], result["write_authorization"]),
+                                 (0, "ready_for_confirmation", "not_checked"))
+                receipt = deliver.gate.read(Path(result["handoff"]))
+                self.assertEqual(receipt["purpose"], "xlsx-edit")
+                self.assertEqual(receipt["bindings"], {"files": deliver.input_fingerprints([batch, workbook])})
+                self.assertEqual(start.call_args.args[-1], deliver.scope_sha256(receipt))
+                workbook.write_bytes(b"different workbook")
+                with self.assertRaisesRegex(ValueError, "同一批次"):
+                    deliver.deliver(args)
+                args.bind_input = [workbook, batch]
+                with self.assertRaisesRegex(ValueError, "按顺序"):
+                    deliver.deliver(args)
+                self.assertEqual(start.call_count, 1)
+                signal.assert_not_called()

@@ -20,7 +20,7 @@
     "operation": "update",
     "baseline": {
       "deck_id": "真实牌组ID", "chapter_id": "真实章节ID", "card_id": "真实卡片ID",
-      "content": "最新GET原文", "grammar_version": 3
+      "content": "最新GET原文", "grammar_version": 3, "revision": 7
     },
     "expected": {
       "deck_id": "真实牌组ID", "chapter_id": "真实章节ID", "card_id": "真实卡片ID",
@@ -32,10 +32,10 @@
 
 - `key` 是本次任务内唯一、重开会话仍可识别的源材料稳定键；`account_alias` 仅为不含秘密的账户标签，不是账户鉴权或切换保护。
 - `create`：`baseline: null`，`expected.card_id: null`，其余字段完整；新 ID 在成功写响应后登记。
-- `update`：基线与预期保持牌组、章节、卡片身份不变。若需移动另设计划，不重复登记同一卡片。
-- `move`：保持牌组、卡片 ID、正文与语法版本不变，仅改章节。DELETE 章交接仍按原批量删除规则执行。
+- `update`：基线与预期保持牌组、章节、卡片身份不变；实际写入所用的 `baseline` 另加线上 GET 的整数 `revision`。旧清单可读、可做写后核验，但缺版本不能开始更新。写前通过 [UploadTask 实时版本门禁](upload-progress.md#修改已有卡写前实时版本门禁)；CLI 的 `begin` 不接受外部快照文件来代替实时 GET。若需移动另设计划，不重复登记同一卡片。
+- `move`：保持牌组、卡片 ID、正文与语法版本不变，可跨章或同章挪位。DELETE 章交接仍按原批量删除规则执行。
 - 脚本只登记卡片级 create/update/move；牌组、章节和媒体操作仍按现有流程处理，不能把卡片清单报告当作这些操作已验收。
-- 所有快照都采用 `deck_id/chapter_id/card_id/content/grammar_version` 五个字段，拒绝缺失和多余字段。GET 未直接返回章节时，必须从本次只读章节成员列表确定；不能用预期章节填充“实际值”。示例版本 3 不是固定平台规范，按实时文档填写。
+- 快照使用 `deck_id/chapter_id/card_id/content/grammar_version` 五个字段，正文更新的写前两份快照另带 `revision`。GET 未直接返回章节时，必须从本次只读章节成员列表确定；不能用预期章节填充“实际值”。示例数字不是固定值。
 
 ## 执行顺序
 
@@ -43,11 +43,10 @@
 
 ```text
 python -B scripts/change_journal.py init --journal <任务目录>/journal.json --plan <任务目录>/plan.json
-python -B scripts/change_journal.py begin --journal <任务目录>/journal.json --key <稳定键>
 ```
 
 1. 先确认目标和内容，读取最新基线，再建立清单。清单存在则 `init` 拒绝覆盖；同一卡片不得重复登记。清单不是授权凭证。
-2. **发送对应写请求前必须先成功执行 `begin`**，落盘为 `uncertain`（结果不确定）。保存失败或锁冲突就不发送该项。进程在发送前后任意中断，均不再显示为可直接发送的 planned。
+2. **使用 `UploadTask.execute_write`**：它先执行门禁，成功落盘为 `uncertain`（结果不确定）后才调用发送回调。保存失败或锁冲突就不发送该项。进程在落盘后、发送前后中断，均不再显示为可直接发送的 planned。
 3. Agent 按当前文档发送一次获授权请求。成功响应中取得真实卡片 ID 后执行：
 
 ```text

@@ -50,7 +50,7 @@ def resolve_journals(paths, keys, *, subset=False):
             earlier = targets.get(key)
             previous = dict(earlier["expected"], card_id=earlier["bound_card_id"]) if earlier else None
             visual.need(earlier and earlier["status"] == "verified" and item["operation"] == "update"
-                        and item["baseline"] == previous,
+                        and {field: item["baseline"][field] for field in journal.FIELDS} == previous,
                         "修复清单含新目标、换卡或基线不符；不能覆盖原批次", 2)
             for event in item["history"]:
                 if event["state"] in ("written", "uncertain"):

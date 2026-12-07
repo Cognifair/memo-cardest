@@ -6,6 +6,8 @@
 
 1. **生成前冻结来源和题答。** 用 [G4 清单](api-visual-gate.md) 的格式，额外给根对象加 `"sources":{"卷A":"<原文件绝对路径>"}`，每卡加 `"source_id":"卷A"`。填原文件，不填中间 OCR／JSON；用户直接给文字可先原样保存本地。原卷为 Word 的必须按 [媒体审计](media-safety.md) 交原件及反向对账清单。执行：
 
+   含 `update` 时，冻结前必须填 [原文覆盖清单](content-acceptance.md)，在下方 `stage` 前提交独立内容验收回执。未过门禁不可生成写前绑定。
+
    ```text
    python -B scripts/api_batch_gate.py freeze --plan visual-plan.json --out frozen.json
    ```
@@ -24,7 +26,7 @@
 
    有 Pic 加 `--media-manifest`。stage 检查全批题答锚点、原始 Word 来源和逐图去向，并选第一卡及各类风险（选择／图片／公式／挖空／长正文／老 Word）首例。实际看每张试卡的所有分段、图片内容与来源；缺证据则停。看图回执格式见 [TXT 门禁](txt-visual-gate.md)。需要修稿时保留坏证据并重做同一未写范围的新计划和 journal，不删除有历史的清单或篡改单卡身份。
 
-3. **只写入绑定的试卡，再验实际回读卡面。** `change_journal begin` 无写前绑定、无本地实看回执或对非试卡提前写入均拒绝；`UploadTask` 自动把独立 GET 保存到 `journal.json.g4/snapshots.json`。默认走检查平台；用户要求真实客户端确认时改走原生路线。任何路线都不是用户写入授权。已知存在的真实客户端故障必须单独报告，不能切换路线把它写成通过。
+3. **先交全批待写平台，再写入绑定的试卡。** 跟随 `api_batch.py next` 的 `prewrite_*` 阶段做[写前交接](creator-preview.md#写前交接)并获用户确认。`change_journal begin` 无有效全批检查平台、本地试卡实看回执或对非试卡提前写入均拒绝。写后 `UploadTask` 保存独立 GET 到 `journal.json.g4/snapshots.json`；默认用平台实际回读验试卡，用户要求原生客户端时换对应验收证据。已知存在的真实客户端故障单独报告。
 
    **检查平台（默认）**：按 `api_batch.py next` 的命令截图，逐张打开每面、挖空状态与每段 PNG，按原料核对图片、换行、源码露出、裁切和题答；不打开墨墨，不请用户代截图。报告不是实看回执；渲染失败、未识别结构、缺图或证据过期均不得放行。有 Pic 时传 `--media-manifest`。通用 `--verified-subset`、写前报告和全量报告都不能替代这次试卡取证。
 

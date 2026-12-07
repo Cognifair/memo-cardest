@@ -61,6 +61,37 @@ def snapshot(value, new=False):
     return {field: value[field] for field in FIELDS}
 
 
+class UpdateBaselineBlocked(JournalError):
+    """The update was stopped before any write request was attempted."""
+
+
+def update_snapshot(value, *, required=True):
+    keys(value, FIELDS, ("revision",))
+    result = snapshot({field: value[field] for field in FIELDS})
+    if "revision" in value or required:
+        revision = value.get("revision")
+        require(type(revision) is int and revision >= 0, "invalid_or_missing_card_revision")
+        result["revision"] = revision
+    return result
+
+
+def check_fresh_update(item, fetch_baseline):
+    if not callable(fetch_baseline):
+        raise UpdateBaselineBlocked("update_requires_fresh_get")
+    try:
+        baseline = update_snapshot(item["baseline"])
+    except JournalError:
+        raise UpdateBaselineBlocked("update_requires_versioned_baseline") from None
+    try:
+        observed = update_snapshot(fetch_baseline(baseline["deck_id"], baseline["card_id"]))
+    except Exception:
+        # Do not log transport exception details (URLs/credentials/response bodies).
+        raise UpdateBaselineBlocked("update_fresh_get_failed_or_invalid") from None
+    fields = [field for field in (*FIELDS, "revision") if observed[field] != baseline[field]]
+    if fields:
+        raise UpdateBaselineBlocked("update_baseline_changed: " + ", ".join(fields))
+
+
 def make_journal(plan):
     keys(plan, ("task_id", "account_alias", "items"))
     identifier(plan["task_id"])
@@ -79,7 +110,9 @@ def make_journal(plan):
             require(entry["baseline"] is None, "create_baseline_must_be_null")
             baseline = None
         else:
-            baseline = snapshot(entry["baseline"])
+            # Old journals are readable/reconcilable; begin requires a real revision.
+            baseline = (update_snapshot(entry["baseline"], required=False) if operation == "update"
+                        else snapshot(entry["baseline"]))
             require(all(baseline[f] == expected[f] for f in ("deck_id", "card_id")),
                     "identity_changed")
             if operation == "update":
@@ -305,7 +338,7 @@ def report(journal):
                        "verification": item["verification"]} for item in journal["items"]]}
 
 
-def mutate(path, action, key=None, card_id=None, actual=None, plan=None):
+def mutate(path, action, key=None, card_id=None, actual=None, plan=None, *, fetch_baseline=None):
     """Shared, atomic CLI/library mutation. A failed begin must prevent HTTP."""
     path = Path(path).resolve()
     require(path.parent.is_dir(), "journal_parent_missing")
@@ -336,6 +369,10 @@ def mutate(path, action, key=None, card_id=None, actual=None, plan=None):
                         raise JournalError("g4_write_blocked: " + str(exc)) from exc
             apply(journal, action, key, card_id, actual)
         validate_journal(journal)
+        if action == "begin" and item["operation"] == "update":
+            # Check under the journal lock, after authorization/content checks.
+            # The in-memory transition is not persisted if the GET fails.
+            check_fresh_update(item, fetch_baseline)
         save(path, journal)
     return journal
 

@@ -86,6 +86,8 @@ def canonical(value):
 
 def item_identity(item):
     return canonical({"key": item["key"], "operation": item["operation"], "expected": item["expected"],
+                      **({"baseline": item["baseline"]} if item["operation"] == "update"
+                         and "revision" in item["baseline"] else {}),
                       **({"source_material": item["source_material"]} if "source_material" in item else {})})
 
 
@@ -270,12 +272,12 @@ class UploadTask:
         cj.require(identity_digest(journals[0]) == self.record["identity_digest"], "root_identity_changed")
         return combine(journals)
 
-    def execute_write(self, key, send, classify):
+    def execute_write(self, key, send, classify, *, fetch_baseline=None):
         # Serialize callbacks in this worker and retain deck ownership across chunks.
         with self._send_lock:
-            return self._execute_guarded(key, send, classify)
+            return self._execute_guarded(key, send, classify, fetch_baseline=fetch_baseline)
 
-    def _execute_guarded(self, key, send, classify):
+    def _execute_guarded(self, key, send, classify, *, fetch_baseline):
         import write_guard
         cj.require(not self._closed and not self._broken, "executor_not_writable")
         item = next((i for i in self.snapshot()["items"] if i["key"] == key), None)
@@ -287,7 +289,10 @@ class UploadTask:
             self._deck_worker, self._deck_id = owner, deck_id
         cj.require(deck_id == self._deck_id, "one_deck_per_write_executor")
         write_guard.require_running(deck_id)
-        self._mutate("begin", key)
+        if item["operation"] == "update":
+            self._mutate("begin", key, fetch_baseline=fetch_baseline)
+        else:
+            self._mutate("begin", key)
         try:
             write_guard.require_running(deck_id)
             outcome = classify(send())
@@ -328,7 +333,7 @@ class UploadTask:
         return item["status"]
 
     def retry_rejected(self, key, send, classify, *, authorized=False,
-                       max_retries=0, retry_after_seconds=0):
+                       max_retries=0, retry_after_seconds=0, fetch_baseline=None):
         cj.require(authorized and type(max_retries) is int and 0 < max_retries <= 20,
                    "retry_not_authorized")
         cj.require(type(retry_after_seconds) in (int, float) and
@@ -340,8 +345,9 @@ class UploadTask:
         cj.require(retries < max_retries, "retry_limit")
         with self.pause("rate_limit"):
             time.sleep(retry_after_seconds)
-        self._mutate("retry-rejected", key)
-        return self.execute_write(key, send, classify)
+        with self._send_lock:
+            self._mutate("retry-rejected", key)
+            return self._execute_guarded(key, send, classify, fetch_baseline=fetch_baseline)
 
     @contextmanager
     def pause(self, reason="paused"):

@@ -1163,7 +1163,18 @@ async function main(){
    await fs.writeFile(staged,payload);
    await fs.rename(staged,last);
   }catch(e){
-   if(refresh)throw Error('官网组件刷新失败，未替换已有快照：'+e.message);
+   if(refresh){
+    let cacheStatus;
+    try{
+     await useSnapshot();
+     cacheStatus='已有快照通过本地自检。可用 check_txt_visual.py capture … --offline 继续本地逐卡验收；这不代表已适配最新版官网或已验真实客户端';
+    }catch(cacheError){
+     cacheStatus=cacheError.code==='ENOENT'&&cacheError.path===last
+      ?'没有找到已有快照，暂不能离线取证'
+      :'已有快照未通过本地自检，暂不能离线取证：'+cacheError.message;
+    }
+    throw Error('官网组件刷新失败，未替换缓存：'+e.message+'\n'+cacheStatus);
+   }
    fallbackReason=e.message;origin='fallback-snapshot';
    try{await useSnapshot()}catch(cache){throw Error(fallbackReason+'；无法使用已验快照：'+cache.message)}
   }
@@ -1299,8 +1310,10 @@ async function main(){
  if(live){
   const media=mediaFor?await mediaFor(result.findings.filter(f=>imageKinds.has(f.kind)).map(f=>f.value)):new Map();
   const identities=[...media].map(([id,item])=>[id,item.sha256??null]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+  const scope=process.env.MARKJI_PREVIEW_HANDOFF_SCOPE;
   await render(snapshot,input?raw:'',null,null,false,true,0,0,940,true,media,null,false,true,
-   {txt_sha256:sha(bytes),token:process.env.MARKJI_PREVIEW_HANDOFF_TOKEN??'',media_sha256:sha(JSON.stringify(identities))});
+   {txt_sha256:sha(bytes),token:process.env.MARKJI_PREVIEW_HANDOFF_TOKEN??'',media_sha256:sha(JSON.stringify(identities)),
+    ...(scope?{scope_sha256:scope}:{})});
  }
  }finally{
   // The only recursive cleanup is this invocation's own, identity-checked
