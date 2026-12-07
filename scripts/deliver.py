@@ -142,7 +142,7 @@ def deliver(args):
         gate.need(not bound_inputs, "--bind-input 只用于 APKG、API 媒体或 Excel 改卡上传前")
     txt, txt_sha, report, folder, proof, count = evidence(args)
     if purpose == "xlsx-edit":
-        gate.need(txt.name == "preview.txt" and all(file.resolve().parent == txt.parent for file in bound_inputs),
+        gate.need(txt.name == "preview.txt" and all(file.resolve().parent == txt.resolve().parent for file in bound_inputs),
                   "Excel 改卡预览稿和两个绑定文件必须在同一批次目录")
         batch = gate.read(bound_inputs[0])
         keys = batch.get("changed_card_ids")
