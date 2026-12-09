@@ -81,11 +81,23 @@ class DeliverTests(unittest.TestCase):
                 self.assertEqual(receipt["purpose"], "xlsx-edit")
                 self.assertEqual(receipt["bindings"], {"files": deliver.input_fingerprints([batch, workbook])})
                 self.assertEqual(start.call_args.args[-1], deliver.scope_sha256(receipt))
+                plan.update(schema=2, images={"schema": 1, "replacements": [{"card_id": "card_a", "picture": 2}]},
+                            relay_sha256=["f" * 64])
+                batch.write_text(json.dumps(plan), encoding="utf-8")
+                swapped, code = deliver.deliver(args)
+                self.assertEqual((code, swapped["status"]), (0, "ready_for_confirmation"))
+                swap_receipt = deliver.gate.read(Path(swapped["handoff"]))
+                self.assertEqual(swap_receipt["bindings"], {"files": deliver.input_fingerprints([batch, workbook])})
+                self.assertNotEqual(swap_receipt["bindings"], receipt["bindings"])
+                batch.write_text(json.dumps({**plan, "schema": 3}), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "同一批次"):
+                    deliver.deliver(args)
+                batch.write_text(json.dumps(plan), encoding="utf-8")
                 workbook.write_bytes(b"different workbook")
                 with self.assertRaisesRegex(ValueError, "同一批次"):
                     deliver.deliver(args)
                 args.bind_input = [workbook, batch]
                 with self.assertRaisesRegex(ValueError, "按顺序"):
                     deliver.deliver(args)
-                self.assertEqual(start.call_count, 1)
+                self.assertEqual(start.call_count, 2)
                 signal.assert_not_called()

@@ -146,7 +146,9 @@ def deliver(args):
                   "Excel 改卡预览稿和两个绑定文件必须在同一批次目录")
         batch = gate.read(bound_inputs[0])
         keys = batch.get("changed_card_ids")
-        gate.need(batch.get("schema") == 1 and batch.get("preview_sha256") == txt_sha
+        # Memo-TXT rebuilds v1 (body edits) or v2 (image replacements) before upload.
+        schema = batch.get("schema")
+        gate.need(type(schema) is int and schema in (1, 2) and batch.get("preview_sha256") == txt_sha
                   and batch.get("modified_sha256") == bindings["files"][1][1]
                   and isinstance(keys, list) and len(keys) == count and all(isinstance(key, str) for key in keys)
                   and len(set(keys)) == count, "Excel 定稿、预览和已验卡数不属于同一批次")
