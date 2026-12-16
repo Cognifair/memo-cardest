@@ -1,4 +1,22 @@
-# G4：API 创建／修改后的逐卡视觉验收
+# G4：API 全量回读与异常卡复审
+
+新版：上传前已完成[全批视觉核验](review-v2.md)。用 UploadTask.verify 保存真实独立 GET，不使用写响应、候选稿或旧快照。按 api_batch.py next 的参数执行：
+
+```text
+python -B scripts/check_api_visual.py reconcile --journal journal.json --output exceptions --pilot
+python -B scripts/check_api_visual.py reconcile --journal journal.json --output exceptions
+```
+
+- 第一条仅核对试写集合，第二条核对全批。比对稳定键、卡数、牌组、章节、实际卡 ID、语法版本与完整正文（含媒体引用和位置，不裁空白），核对写前来源、冻结范围、截图及观察。实际章内排序若是任务要求须另核对列表，不能用快照键顺序推断。已知远端显示异常单独处理。
+- 完全一致且证据充分时不调用渲染器，不请求二次看图，直接登记核对结果。返回 reconcile_get 时仅补独立回读；缺身份先对账，不重发。图片证据随 --media-manifest 传入，--offline 用已验证缓存。
+- 有差异或单卡视觉证据不足时，命令只为这些卡生成回读取证稿。按 [v2 规则](review-v2.md) 看 queue 对照原件，在**同一条命令**加 `--txt <evidence_txt> --report <report> --review <异常回执>` 复验。存在真实差异时仍不放行，不用观察覆盖错误。修复要有授权、重新核对定稿；重新取得独立回读。不因截图故障重新上传。
+- TXT 新建用已有官网独立导出核对新增位置和有序正文；Excel 回读整表对照 ID、顺序及章节。遇到不能唯一定位的目标先核对归属。可定位差异用 comparison.json 旁的 exceptions.txt、plan.json 走 TXT 取证；只作诊断，不得导入。手动导入没有独立导出时报告待回读。
+- 按原卡修复：每个修复批次单独通过写前和试卡验收，原批次全量核对命令按先后追加 `--repair-journal <修复清单>`，并加 `--snapshots <整批最新回读>`。最后修复后所有目标都要重新独立回读，合并各键最新已核稿。不能用另一个账户、换卡或部分回读代替。
+- 只在所有卡一致且证据完整时交接。报告写前实看数、写后比对数、异常复审数和真实客户端未验项。
+
+## 旧版已冻结批次或历史补验（仅 legacy）
+
+以下保留给历史清单，不得据此为新版批次重做全量截图。
 
 仅验有正文变更的目标，不替代 API 授权、`UploadTask`、变更清单、数量／顺序核对或原生客户端。纯移动不要求重验未修改正文。
 

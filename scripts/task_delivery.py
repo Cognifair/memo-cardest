@@ -72,7 +72,7 @@ def index_page(rows, total):
     return ("<!doctype html><html lang=zh><meta charset=utf-8><title>任务检查平台</title>"
             "<style>body{font:18px system-ui;max-width:42rem;margin:4rem auto;padding:0 1rem}"
             "li{margin:1rem 0}</style><h1>任务检查平台</h1>"
-            f"<p>全量视觉验收 {total}/{total} 张。按批次打开卡面预览。</p><ol>{links}</ol></html>").encode()
+            f"<p>写前视觉验收及写后独立回读 {total}/{total} 张。按批次打开卡面预览。</p><ol>{links}</ol></html>").encode()
 
 
 def serve(page, stamp, token):
@@ -142,7 +142,7 @@ def run(args):
               "本次交接期间任务或批次证据已变化")
     return dict(status="complete", scope="task", reviewed_cards=total, preview_url=url,
                 studio=signal("任务完成", f"{total} 张已验收 · 检查平台已就绪"),
-                final_message=f"任务全量视觉验收 {total}/{total} · [打开检查平台]({url}) · 真实客户端未验"), 0
+                final_message=f"任务写前视觉验收及写后独立回读 {total}/{total} · [打开检查平台]({url}) · 真实客户端未验"), 0
 
 
 if __name__ == "__main__":

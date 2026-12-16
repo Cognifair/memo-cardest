@@ -49,7 +49,8 @@ def current(path, txt_sha, proof_sha, media_sha=None, *, match_media=False, scop
         if (row["txt_sha256"] == txt_sha and row["proof_sha256"] == proof_sha
                 and (not match_media or row.get("media_sha256") == media_sha)
                 and (scope is None or (row.get("schema") == 2 and scope_sha256(row) == scope))
-                and reachable(row["preview_url"], txt_sha, row["token"], row["painted_media"], scope)):
+                and reachable(row["preview_url"], txt_sha, row["token"], row["painted_media"],
+                              scope or row.get("prewrite_scope"))):
             return row
     except (OSError, ValueError, KeyError, TypeError):
         pass
@@ -106,8 +107,11 @@ def evidence(args):
     result, code = visual.main(args)
     gate.need(code == 0 and result.get("status") == "pass", result.get("reason", "TXT 尚未通过全量视觉验收"))
     report = args.report.resolve()
+    args.visual_receipt = result.get("visual_receipt")
     proof = visual.digest((result["report_sha256"] + result["plan_sha256"] +
                            gate.file_sha(args.review)).encode())
+    if args.visual_receipt:
+        proof = args.visual_receipt["sha256"]
     return args.txt.resolve(), result["txt_sha256"], report, report.parent, proof, result["reviewed_cards"]
 
 
@@ -166,6 +170,8 @@ def deliver(args):
             bindings["web_paste_sha256"] = capture["webImport"]["webPasteSha256"]
             gate.need(gate.file_sha(paste) == bindings["web_paste_sha256"], "已经验收的网页粘贴稿已变化")
         data = dict(schema=2 if purpose else 1, txt_sha256=txt_sha, proof_sha256=proof, reviewed_cards=count)
+        if getattr(args, "visual_receipt", None):
+            data["visual_receipt"] = args.visual_receipt
         if purpose:
             data.update(purpose=purpose, bindings=bindings)
         scope = scope_sha256(data) if purpose else None
@@ -182,6 +188,15 @@ def deliver(args):
         painted_media = visual.digest(json.dumps(sorted(images.items()), separators=(",", ":")).encode())
         with locked(path):
             row = current(path, txt_sha, proof, media_sha, match_media=True, scope=scope)
+            if not row and args.route == "api" and "readback_receipt" in gate.read(folder / "delivery.json"):
+                before = folder / "api-prewrite-handoff.json"
+                previous = gate.read(before)
+                if (previous["proof_sha256"] == gate.read(folder / "delivery.json")["readback_receipt"].get("prewrite_sha256")
+                        and current(before, txt_sha, previous["proof_sha256"], media_sha,
+                                    match_media=True, scope=scope_sha256(previous))):
+                    row = dict(data, preview_url=previous["preview_url"], token=previous["token"],
+                               media_sha256=media_sha, painted_media=painted_media,
+                               prewrite_scope=scope_sha256(previous))
             if not row:
                 url, token = start_preview(txt, txt_sha, folder, media, painted_media, scope)
                 row = dict(data, preview_url=url, token=token, media_sha256=media_sha, painted_media=painted_media)
@@ -205,12 +220,17 @@ def deliver(args):
         return dict(status="ready_for_confirmation", preview_url=url, handoff=str(path),
                     reviewed_cards=count, purpose=purpose, write_authorization="not_checked",
                     final_message=f"写前视觉验收 {count}/{count} · [打开检查平台]({url}) · 待确认上传/导入，真实客户端未验"), 0
+    label = "全量视觉验收"
+    if args.route == "api":
+        record = gate.read(folder / "delivery.json")
+        if "readback_receipt" in record:
+            label = f"写前视觉验收 {count}/{count} · 写后视觉复审 {record['postwrite_visual_cards']} 张 · 独立回读一致"
     return dict(status="batch_complete" if args.route == "api" else "complete",
                 preview_url=url, handoff=str(path), reviewed_cards=count,
                 scope="batch" if args.route == "api" else "task",
                 studio=signal("批次完成" if args.route == "api" else "任务完成",
                               f"{count} 张已验收 · 检查平台已就绪"),
-                final_message=f"{'本批' if args.route == 'api' else ''}全量视觉验收 {count}/{count} · [打开检查平台]({url}) · 真实客户端未验"), 0
+                final_message=f"{'本批' if args.route == 'api' else ''}{label} {count}/{count} · [打开检查平台]({url}) · 真实客户端未验"), 0
 
 
 def input_fingerprints(files):

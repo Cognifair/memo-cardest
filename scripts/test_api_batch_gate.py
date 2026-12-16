@@ -20,7 +20,7 @@ from test_media_safety import make_docx
 from upload_task import UploadTask, WriteResult
 
 
-def setup(root, word=False):
+def setup(root, word=False, *, legacy=False):
     source = root / ("source.docx" if word else "source.txt")
     if word:
         make_docx(source)
@@ -33,6 +33,11 @@ def setup(root, word=False):
         for i in (1, 2)]})
     frozen = root / "frozen.json"
     gate.freeze(plan, frozen)
+    if legacy:
+        # Re-create the pre-v2 on-disk freeze for continuation tests only.
+        old = gate.read(frozen)
+        del old["review_policy_sha256"]
+        cj.save(frozen, old)
     journal = root / "journal.json"
     cj.mutate(journal, "init", plan=dict(task_id="pilot-gate", account_alias="synthetic",
         items=[dict(key=f"q{i}", operation="create", baseline=None, source_material="non_docx",
@@ -166,7 +171,7 @@ class ApiBatchGateTests(unittest.TestCase):
     def test_postwrite_preview_needs_exact_and_current_get(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            plan, frozen, journal = setup(root)
+            plan, frozen, journal = setup(root, legacy=True)
             home = gate.stage(journal, plan, frozen)
             binding = gate.read(home / "binding.json")
             gate.save_new(home / "local.json", {"binding_sha256": gate.file_sha(home / "binding.json")})
@@ -188,7 +193,7 @@ class ApiBatchGateTests(unittest.TestCase):
     def test_pilot_local_real_client_and_default_get_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            plan, frozen, journal = setup(root)
+            plan, frozen, journal = setup(root, legacy=True)
             home = gate.stage(journal, plan, frozen)
             self.assertEqual(gate.read(home / "binding.json")["pilot_keys"], ["q1"])
             send = Mock()
@@ -231,7 +236,7 @@ class ApiBatchGateTests(unittest.TestCase):
     def test_no_send_without_live_full_batch_handoff_for_the_exact_projection(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            plan, frozen, journal = setup(root)
+            plan, frozen, journal = setup(root, legacy=True)
             home = gate.stage(journal, plan, frozen)
             gate.save_new(home / "local.json", {"binding_sha256": gate.file_sha(home / "binding.json")})
             send = Mock()
@@ -264,7 +269,7 @@ class ApiBatchGateTests(unittest.TestCase):
     def test_real_local_screenshots_and_preview_expansion_with_simulated_api(self):
         root = Path(os.environ["MEMO_API_PILOT_E2E"]).resolve()
         root.mkdir(parents=True, exist_ok=False)
-        plan, frozen, journal = setup(root)
+        plan, frozen, journal = setup(root, legacy=True)
         home = gate.stage(journal, plan, frozen)
 
         def run(script, *parts, code):

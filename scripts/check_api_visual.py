@@ -121,10 +121,17 @@ def prepare(plan, journal_paths, snapshots_path, *, subset=False, selected=None)
 
 
 def main(args):
+    if args.command == "reconcile":
+        from readback_gate import reconcile
+        return reconcile(args)
     plan, plan_sha = visual.load(args.plan)
     cards, _ = plan_cards(plan)
     if args.command == "check-plan":
         return dict(status="plan_ready", plan_sha256=plan_sha, cards=len(cards)), 0
+    from api_batch_gate import gate_dir
+    binding_path = gate_dir(args.journal[0]) / "binding.json"
+    if binding_path.is_file() and "review_policy_sha256" in visual.load(binding_path)[0]:
+        raise visual.GateError("新版批次请用 reconcile：仅异常卡需要截图", 2)
     subset = getattr(args, "verified_subset", False)
     pilot = getattr(args, "expansion_pilot", False)
     if pilot:
@@ -154,6 +161,7 @@ def main(args):
         review, _ = visual.load(args.review)
         visual.need(all(review.get(k) == v for k, v in basis.items()),
                     "视觉记录不属于这版 API 变更清单和独立 GET 快照", 2)
+    args.legacy_readback = True
     result, code = visual.main(args)
     visual.need(args.txt.read_bytes() == rendered and
                 result.get("txt_sha256", visual.digest(rendered)) == visual.digest(rendered),
@@ -205,6 +213,19 @@ def cli():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check-plan").add_argument("plan", type=Path)
+    reconcile = commands.add_parser("reconcile", help="独立回读全量比对；仅异常卡生成诊断截图")
+    reconcile.add_argument("--journal", type=Path, required=True)
+    reconcile.add_argument("--pilot", action="store_true")
+    reconcile.add_argument("--repair-journal", type=Path, action="append", default=[])
+    reconcile.add_argument("--snapshots", type=Path)
+    reconcile.add_argument("--output", type=Path, required=True)
+    reconcile.add_argument("--offline", action="store_true")
+    reconcile.add_argument("--width", type=visual.card_width_arg, default=375)
+    reconcile.add_argument("--media-manifest", type=Path)
+    reconcile.add_argument("--jobs", type=int, choices=range(1, 5))
+    reconcile.set_defaults(renderer=None)
+    for field in ("txt", "report", "review"):
+        reconcile.add_argument("--" + field, type=Path)
     capture = commands.add_parser("capture")
     verify = commands.add_parser("verify")
     for command in (capture, verify):

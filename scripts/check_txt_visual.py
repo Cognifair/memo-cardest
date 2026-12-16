@@ -10,6 +10,11 @@ import subprocess
 import sys
 
 
+if __name__ == "__main__":
+    # review_ledger imports this module too; keep a single exception type.
+    sys.modules["check_txt_visual"] = sys.modules[__name__]
+
+
 class GateError(ValueError):
     def __init__(self, message, code=3):
         super().__init__(message)
@@ -245,19 +250,27 @@ def verify_review(path, queue, txt_sha, plan_sha, report_sha, paste_sha):
     cards = review.get("cards")
     need(isinstance(cards, list) and len(cards) == len(queue), "未逐卡记录视觉结果")
     for card, expected in zip(cards, queue):
-        n = expected["card"]
-        need(isinstance(card, dict) and card.get("card") == n and card.get("verdict") == "pass"
-             and card.get("seen_png_sha256") == expected["png_sha256"]
-             and all(nonblank(card.get(side)) for side in expected["sides"]),
-             f"第 {n} 张未完成视觉验收或未覆盖全部截图")
-        images, required = card.get("media", []), expected.get("media", [])
-        need(isinstance(images, list) and len(images) == len(required),
-             f"第 {n} 张未逐处记录图片的实际显示")
-        for seen, expected_image in zip(images, required):
-            keys = ("id", "side", "state", "image_index", "image_sha256", "png_sha256")
-            need(isinstance(seen, dict) and all(k in seen and seen[k] == expected_image[k] for k in keys)
-                 and nonblank(seen.get("observation")),
-                 f"第 {n} 张图片 {expected_image['id']} 的视觉记录不完整或不是本次截图")
+        verify_card(card, expected)
+    verify_feedback(path, review)
+
+
+def verify_card(card, expected):
+    n = expected["card"]
+    need(isinstance(card, dict) and card.get("card") == n and card.get("verdict") == "pass"
+         and card.get("seen_png_sha256") == expected["png_sha256"]
+         and all(nonblank(card.get(side)) for side in expected["sides"]),
+         f"第 {n} 张未完成视觉验收或未覆盖全部截图")
+    images, required = card.get("media", []), expected.get("media", [])
+    need(isinstance(images, list) and len(images) == len(required),
+         f"第 {n} 张未逐处记录图片的实际显示")
+    for seen, expected_image in zip(images, required):
+        keys = ("id", "side", "state", "image_index", "image_sha256", "png_sha256")
+        need(isinstance(seen, dict) and all(k in seen and seen[k] == expected_image[k] for k in keys)
+             and nonblank(seen.get("observation")),
+             f"第 {n} 张图片 {expected_image['id']} 的视觉记录不完整或不是本次截图")
+
+
+def verify_feedback(path, review):
     feedback = review.get("feedback")
     found = review.get("self_errors_found")
     need(type(found) is bool and isinstance(feedback, list) and bool(feedback) == found,
@@ -353,9 +366,37 @@ def main(args):
                       web_paste=str(paste), web_paste_sha256=paste_sha, client_preview="not_checked")
         if scope:
             result["client_checks_not_checked"] = dict(Counter(c["kind"] for c in scope))
-        if args.command == "capture" or args.review is None:
-            return {**result, "status": "awaiting_visual_review", "queue": queue}, 3
-        verify_review(args.review.resolve(), queue, txt_sha, plan_sha, report_sha, paste_sha)
+        import review_ledger as ledger
+        legacy = getattr(args, "legacy_readback", False) or (
+            args.plan.parent.name.endswith(".g4") and "review_policy_sha256" not in plan
+            and (args.plan.parent / "binding.json").is_file()
+            and "review_policy_sha256" not in load(args.plan.parent / "binding.json")[0])
+        if not legacy:
+            phase = getattr(args, "review_phase", "prewrite")
+            if plan.get("diagnostic_only"):
+                need(digest(args.plan.with_name("comparison.json").read_bytes()) == plan["readback_sha256"],
+                     "异常回读比较结果已变化，不能复用")
+                phase = "readback_exceptions"
+            root, binding = ledger.context(args.plan, plan, txt, report, queue, phase)
+            binding.update(txt_sha256=txt_sha, plan_sha256=plan_sha, report_sha256=report_sha,
+                           web_paste_sha256=paste_sha, **getattr(args, "extra_binding", {}))
+            result.update(review_binding=binding, reviews_dir=str(root))
+            if args.command == "capture" or args.review is None:
+                ledger.archive_capture(root, binding, queue, report)
+                todo = ledger.pending(root, queue)
+                return {**result, "status": "awaiting_visual_review", "queue": todo,
+                        "total_cards": len(queue), "reused": len(queue) - len(todo)}, 3
+            seal = ledger.review(root, binding, queue, args.review.resolve(), report, write=True)
+            result.update(visual_receipt=seal)
+            if plan.get("diagnostic_only"):
+                return dict(result, status="diagnostic_reviewed", guarded_delivery=False,
+                            reason="仅异常诊断完成；解决数据差异并重新独立回读"), 3
+        elif args.command == "capture" or args.review is None:
+            return {**result, "status": "awaiting_visual_review", "queue": queue, "legacy": True}, 3
+        else:
+            verify_review(args.review.resolve(), queue, txt_sha, plan_sha, report_sha, paste_sha)
+        need(getattr(args, "visual_plan_override", None) or digest(args.plan.read_bytes()) == plan_sha,
+             "验收期间计划已变化")
         return {**result, "status": "pass", "reviewed_cards": len(queue)}, 0
     except GateError as exc:
         return dict(status="block" if exc.code == 2 else "unverified", report=str(report), reason=str(exc)), exc.code

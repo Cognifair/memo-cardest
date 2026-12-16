@@ -185,7 +185,9 @@ def freeze(plan_path, output):
     if "content_coverage" in plan:
         from content_gate import inventory
         inventory(plan, sources)
+    from review_ledger import fingerprint, policy
     save_new(output, dict(schema=1, plan_sha256=file_sha(plan_path), sources=sources,
+                          review_policy_sha256=fingerprint(policy()),
                           media_review=media_inventory(sources)))
 
 
@@ -215,6 +217,9 @@ def frozen_plan(plan_path, frozen):
     basis = read(frozen)
     need(basis["schema"] == 1 and basis["plan_sha256"] == file_sha(plan_path),
          "frozen_source_plan_changed")
+    if "review_policy_sha256" in basis:
+        from review_ledger import fingerprint, policy
+        need(basis["review_policy_sha256"] == fingerprint(policy()), "review_policy_changed_refreeze_required")
     sources = source_inventory(plan)
     need(sources == basis["sources"], "original_source_changed")
     return plan, cards, keys, basis, sources
@@ -276,6 +281,8 @@ def stage(journal, plan_path, frozen):
     state = cj.validate_journal(read(journal))
     cards, keys, basis, items, chosen, manifests, converted, content = stage_inputs(
         state, plan_path, frozen, content_review_path(journal))
+    plan = read(plan_path)
+    need(file_sha(plan_path) == basis["plan_sha256"], "frozen_source_plan_changed")
     root.mkdir(exist_ok=False)
     with (root / "pilot.txt").open("x", encoding="utf-8", newline="\n") as f:
         f.write(f"牌组名称：API 写前试卡\n牌组简介：仅供本地取证\n### {CHAPTER}\n")
@@ -298,8 +305,14 @@ def stage(journal, plan_path, frozen):
                 f.write(f"### {chapter}\n")
             projected_cards.append(dict(card, chapter=chapter))
             f.write(target["content"].replace("\r\n", "\n").replace("\r", "\n") + "\n===\n")
-    save_new(prewrite_plan, dict(schema=1, cards=projected_cards))
-    save_new(root / "binding.json", dict(schema=1, identity=identity(state),
+    revision = {}
+    options = {}
+    if "review_policy_sha256" in basis:
+        revision = dict(review_policy_sha256=basis["review_policy_sha256"])
+        options = {k: plan[k] for k in ("kind", "reviews_dir", "review_task") if k in plan}
+        options.update(sources=plan["sources"], source_hashes={k: v["sha256"] for k, v in basis["sources"].items()})
+    save_new(prewrite_plan, dict(schema=1, cards=projected_cards, **options, **revision))
+    save_new(root / "binding.json", dict(schema=1, identity=identity(state), **revision,
         full_plan_sha256=basis["plan_sha256"], pilot_keys=[keys[i] for i in chosen],
         manifests=manifests, converted_media_review=converted, pilot_txt_sha256=file_sha(root / "pilot.txt"),
         pilot_plan_sha256=file_sha(root / "pilot-plan.json"),
@@ -369,6 +382,11 @@ def current_prewrite(journal, inputs):
     receipt = gate_dir(journal) / "api-prewrite-handoff.json"
     try:
         row = read(receipt)
+        home = gate_dir(journal)
+        binding = read(home / "binding.json")
+        if "review_policy_sha256" in binding:
+            from readback_gate import prewrite
+            prewrite(home, binding)
         if (row["purpose"] == "api-prewrite" and row["reviewed_cards"] == cards
                 and row["bindings"] == {"binding_sha256": binding_sha}):
             return current(receipt, file_sha(txt), row["proof_sha256"], scope=scope_sha256(row))
@@ -385,9 +403,10 @@ def authorize(journal, state, key, *, writing=True):
     check_content_binding(journal, state, binding)
     item = next(i for i in state["items"] if i["key"] == key)
     check_bound_material(item, binding)
-    need((root / "local.json").is_file(), "g4_local_pilot_review_required")
-    need(read(root / "local.json")["binding_sha256"] == file_sha(root / "binding.json"),
-         "g4_local_pilot_binding_changed")
+    if "review_policy_sha256" not in binding:
+        need((root / "local.json").is_file(), "g4_local_pilot_review_required")
+        need(read(root / "local.json")["binding_sha256"] == file_sha(root / "binding.json"),
+             "g4_local_pilot_binding_changed")
     if writing:
         inputs = prewrite_inputs(journal, state, binding)
         need(current_prewrite(journal, inputs), "g4_prewrite_creator_handoff_required")
@@ -521,6 +540,19 @@ def expansion_mode(journal, state, binding):
         need(read(root / "client.json")["binding_sha256"] == file_sha(root / "binding.json"),
              "g4_real_client_pilot_binding_changed")
         return "client"
+    if "review_policy_sha256" in binding:
+        if not (root / "readback-pilot.json").is_file():
+            return None
+        from readback_gate import validate
+        proof = read(root / "readback-pilot.json")
+        doc = validate(proof["readback_receipt"], root, binding, True)
+        basis = expansion_basis(journal, state, binding)
+        from review_ledger import fingerprint
+        cards = read(snapshots_path(journal))["cards"]
+        need(all(proof.get(k) == v for k, v in basis.items()) and
+             doc["scope_sha256"] == fingerprint([[k, cards[k], "verified"] for k in binding["pilot_keys"]]),
+             "g4_expansion_readback_stale")
+        return "readback"
     if (root / "preview.json").is_file():
         proof = read(root / "preview.json")
         basis = expansion_basis(journal, state, binding)
@@ -610,12 +642,20 @@ def retain_delivery(journals, snapshots, result):
     _, binding = paths(journals[0], state, binding["pilot_keys"][0])
     mode = expansion_mode(journals[0], state, binding)
     need(mode, "g4_delivery_requires_postwrite_pilot")
+    extra = {}
+    if "review_policy_sha256" in binding:
+        from readback_gate import validate
+        need("readback_receipt" in result, "use_reconcile_for_v2_delivery")
+        proof = validate(result["readback_receipt"], root, binding, False)
+        need(proof["journal_hashes"] == [file_sha(j) for j in journals]
+             and proof["snapshots_sha256"] == file_sha(snapshots), "stale_readback_proof")
+        extra = {k: result[k] for k in ("readback_receipt", "matched", "postwrite_visual_cards")}
     result.update(expansion_review=mode, pilot_client_preview="checked" if mode == "client" else "not_checked")
     record = dict(journals=[str(Path(j).resolve()) for j in journals],
                   journal_hashes=[file_sha(j) for j in journals],
                   snapshots=str(Path(snapshots).resolve()), snapshots_sha256=file_sha(snapshots),
                   report=result["report"], report_sha256=result["report_sha256"],
-                  binding_sha256=file_sha(root / "binding.json"), expansion_review=mode,
+                  binding_sha256=file_sha(root / "binding.json"), expansion_review=mode, **extra,
                   **({k: result[k] for k in ("evidence_txt", "txt_sha256", "reviewed_cards")}
                      if "evidence_txt" in result else {}))
     from change_journal import save, locked
@@ -632,7 +672,15 @@ def delivery_current(journal):
     try:
         record = read(root / "delivery.json")
         originals = record["journals"]
-        if record.get("expansion_review") == "preview":
+        binding = read(gate_dir(originals[0]) / "binding.json")
+        if "review_policy_sha256" in binding:
+            from readback_gate import validate
+            proof = validate(record["readback_receipt"], gate_dir(originals[0]), binding, False)
+            if (record["journal_hashes"] != proof["journal_hashes"]
+                    or record["snapshots_sha256"] != proof["snapshots_sha256"]
+                    or file_sha(record["evidence_txt"]) != record["txt_sha256"]):
+                return False
+        if record.get("expansion_review") in ("preview", "readback"):
             import change_journal as cj
             original = originals[0]
             state = cj.validate_journal(read(original))

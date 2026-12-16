@@ -1,0 +1,20 @@
+{
+  "version": "2.0",
+  "effective": "2026-12-16",
+  "reason": "写前全量视觉，写后逐卡比对，只复审异常。以解析完整和学习可读性判断边界。",
+  "checks": [
+    "source_fidelity",
+    "structure",
+    "rendering"
+  ],
+  "back_image": {
+    "allow_adjacent": true,
+    "allow_readable_overlap": true,
+    "require": [
+      "complete",
+      "readable",
+      "unambiguous"
+    ]
+  },
+  "postwrite": "independent_readback_then_exceptions"
+}

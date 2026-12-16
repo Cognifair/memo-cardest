@@ -112,7 +112,9 @@ def inspect(args, out):
     out["pilot_keys"] = pilots
     local_exists = (root / "local.json").is_file()
     postwrite_exists = any((root / name).is_file() for name in ("client.json", "preview.json"))
-    if not local_exists:
+    v2 = "review_policy_sha256" in binding
+    out["review_mode"] = "prewrite_and_readback" if v2 else "legacy"
+    if not local_exists and not v2:
         gate.need(counts["planned"] == len(items) and not postwrite_exists, "local_pilot_evidence_missing_after_write")
         out["checking"] = "local_pilot"
         report = report_path(args.pilot_report, batch / "pilot-shots", "preview-*/report.json", "pilot_report")
@@ -155,14 +157,21 @@ def inspect(args, out):
             _, _, mapped = api_visual.prepare(plan, [ledger], snapshots, subset=True)
     captured_keys = {row["key"] for row in mapped}
     out["independent_get_cards"] = len(captured_keys)
-    if 0 < len(captured_keys) < len(keys):
+    if not v2 and 0 < len(captured_keys) < len(keys):
         out["optional_subset"] = dict(keys=[row["key"] for row in mapped], guarded_delivery=False,
             argv=command("check_api_visual.py", "capture", *api_args, "--verified-subset",
                          "--output", batch / "subset-shots", *capture_options))
 
     unresolved = [k for k, item in items.items() if item["status"] in ("uncertain", "written", "mismatch")
                   or (item["status"] == "verified" and k not in captured_keys)]
+    def compare(pilot):
+        return command("check_api_visual.py", "reconcile", *gate_args, "--output", batch / "exceptions",
+                       "--width", args.width, *(["--pilot"] if pilot else []), *capture_options)
+
     if unresolved:
+        if v2 and all(items[k]["status"] == "mismatch" for k in unresolved):
+            return step("review_differences", ["current_independent_get"],
+                        "核查独立回读差异；仅能定位的异常卡取证，未解决不得放行。", compare(not released))
         out["read_only_keys"] = unresolved
         out["unbound_unknown_keys"] = [k for k in unresolved if items[k]["bound_card_id"] is None]
         return step("reconcile_get", ["current_independent_get"],
@@ -193,15 +202,27 @@ def inspect(args, out):
                             command("check_txt_visual.py", "capture", txt, "--plan", prewrite_plan,
                                     "--output", shots, "--member", "pro", "--width", args.width, *capture_options))
             raw = txt.read_bytes()
-            queue, report_sha, _, paste_sha = txt_visual.evidence_queue(report, raw, gate.read(prewrite_plan), args.width)
+            projection = gate.read(prewrite_plan)
+            queue, report_sha, _, paste_sha = txt_visual.evidence_queue(report, raw, projection, args.width)
             review_basis = dict(txt_sha256=gate.sha(raw), plan_sha256=gate.file_sha(prewrite_plan),
                                 report_sha256=report_sha, web_paste_sha256=paste_sha)
-            out.update(review_report=str(report), review_queue=queue, review_binding=review_basis)
+            if v2:
+                import review_ledger as ledger_reviews
+                store, fields = ledger_reviews.context(prewrite_plan, projection, raw, report, queue)
+                review_basis.update(fields)
+                todo = ledger_reviews.pending(store, queue)
+                out.update(review_report=str(report), reviews_dir=str(store), review_queue=todo,
+                           reused=len(queue) - len(todo), review_binding=review_basis)
+            else:
+                out.update(review_report=str(report), review_queue=queue, review_binding=review_basis)
             if not review.is_file():
                 return step("prewrite_review", ["prewrite-review.json"],
                             "全批逐卡对照来源、实看全部截图和分段，保存观察回执；尚不可写入。")
-            txt_visual.verify_review(review, queue, review_basis["txt_sha256"], review_basis["plan_sha256"],
-                                     report_sha, paste_sha)
+            if v2:
+                ledger_reviews.review(store, review_basis, queue, review, report, write=False)
+            else:
+                txt_visual.verify_review(review, queue, review_basis["txt_sha256"], review_basis["plan_sha256"],
+                                         report_sha, paste_sha)
             media_args = ("--media-manifest", args.media_manifest.resolve()) if args.media_manifest else ()
             return step("prewrite_handoff", ["current_creator_preview"],
                         "启动全批待写检查平台，把链接交给用户，再确认上传/写入；未交前不试写。",
@@ -219,6 +240,9 @@ def inspect(args, out):
         gate.check_client_receipt(ledger, native)
         return step("record_client", ["client.json"], "登记真实客户端试卡回执。",
                     command("api_batch_gate.py", "approve-client", *gate_args, "--receipt", native))
+    if not released and v2:
+        return step("pilot_readback", ["pilot_readback_receipt"],
+                    "独立回读核对试卡；一致且写前证据充分即可扩量。", compare(True))
     if not released:
         out["checking"] = "preview_pilot"
         report = report_path(getattr(args, "preview_report", None), batch / "preview-pilot-shots",
@@ -267,6 +291,9 @@ def inspect(args, out):
             return step("handoff", ["reachable_creator_preview"],
                         "全量验收已通过；执行交付，把 final_message 放进回复。",
                         command("deliver.py", "api", *gate_args, *media_args))
+    if v2:
+        return step("full_readback", ["readback_receipt"],
+                    "核对全批独立回读，只对差异或证据不足的卡片取证。", compare(False))
     report = report_path(args.visual_report, batch / "full-shots", "api-visual-*/preview-*/report.json", "visual_report")
     if not report:
         return step("full_capture", ["full_visual_report"], "对当前全批独立 GET 快照截图；旧图不能代替。",
@@ -310,7 +337,7 @@ def main(argv=None):
             "local_pilot": "核对试卡报告和回执；缺失或过期时重新截图，保留旧证据，不写卡。",
             "get_snapshots": "用已知身份做独立 GET 并核对快照；不要重发写入。",
             "preview_pilot": "核对写后试卡报告；失败或旧证据请重新取证并看图，不写卡或重发。",
-            "full_delivery": "核对当前全量报告和回执；旧截图不能放行，重新取证并看图，不重发写入。",
+            "full_delivery": "核对写前证据及当前独立回读，只复审异常，不重发写入。",
         }
         out.update(status="blocked", stage=out.get("checking", "invalid_batch_evidence"),
                    missing=["valid_current_evidence"], reason=str(error),

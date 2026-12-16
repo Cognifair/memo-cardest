@@ -2,6 +2,16 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v4.0.23 — 2026-12-16
+
+影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, references/review-v2.md, references/review-policy.json, API/TXT 视觉门禁, deliver.py, task_delivery.py, tests, version.json)
+
+### 变更
+
+- 统一 G4 审核与归档口径（review-v2）：上传前全量视觉核验；上传后必须全量独立回读并程序比对，一致卡不再重复截图/看图，仅差异或证据不足的卡补证复审。
+- API 试卡复用写前视觉证据，写后独立回读逐卡比对；试卡门禁与批量入口同步。
+- 交付工具补充任务级范围、批次绑定与审核策略；未验项不冒充通过。
+
 ## v4.0.22 — 2026-12-09
 
 影响面：memo-cardest（交付批次路径、视觉门禁、Creator 预览、审材料/行为评测、回归测试）

@@ -50,7 +50,7 @@ class BatchEntryTests(unittest.TestCase):
     def test_g4_handoff_unknown_write_and_subset(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            plan, frozen, ledger = setup(root)
+            plan, frozen, ledger = setup(root, legacy=True)
             before = ledger.read_bytes()
             result = next_step(root)
             self.assertEqual(result["stage"], "stage")
