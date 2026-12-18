@@ -86,8 +86,8 @@ def canonical(value):
 
 def item_identity(item):
     return canonical({"key": item["key"], "operation": item["operation"], "expected": item["expected"],
-                      **({"baseline": item["baseline"]} if item["operation"] == "update"
-                         and "revision" in item["baseline"] else {}),
+                      **({"baseline": item["baseline"]} if item["operation"] == "copy" or
+                         (item["operation"] == "update" and "revision" in item["baseline"]) else {}),
                       **({"source_material": item["source_material"]} if "source_material" in item else {})})
 
 
@@ -289,7 +289,7 @@ class UploadTask:
             self._deck_worker, self._deck_id = owner, deck_id
         cj.require(deck_id == self._deck_id, "one_deck_per_write_executor")
         write_guard.require_running(deck_id)
-        if item["operation"] == "update":
+        if item["operation"] in ("update", "copy"):
             self._mutate("begin", key, fetch_baseline=fetch_baseline)
         else:
             self._mutate("begin", key)
@@ -319,8 +319,10 @@ class UploadTask:
             dest = default
         if dest is not None:
             cj.require(dest not in (self.journal, self.path), "visual_snapshots_overlaps_journal")
-        actual = cj.snapshot(fetch_snapshot())
         item = next(i for i in self.snapshot()["items"] if i["key"] == key)
+        actual = fetch_snapshot()
+        if item["operation"] != "copy":
+            actual = cj.snapshot(actual)
         if dest is not None and item["operation"] in ("create", "update"):
             with cj.locked(dest):
                 data = cj.read_json(dest) if dest.exists() else {"schema": 1, "cards": {}}
@@ -367,6 +369,10 @@ class UploadTask:
         state = self.snapshot()
         report = cj.report(state)
         from api_batch_gate import body_items, delivery_current
+        if state["items"][0]["operation"] == "copy":
+            import copy_batch
+            report["copy_audit"] = copy_batch.audit_current(self.journal, state)
+            report["all_verified"] &= report["copy_audit"]
         if body_items(state):
             report["visual_delivery"] = "pass" if delivery_current(self.journal) else "not_passed"
             report["creator_handoff"] = "pending"

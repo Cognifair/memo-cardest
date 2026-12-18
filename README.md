@@ -1,4 +1,6 @@
-# 墨卡大师 Memo-Cardest v4.0.23
+# 墨卡大师 Memo-Cardest v4.0.24
+
+**原样复制到新章节**：保留原卡，无需重复截图看图。确认范围及授权后，逐卡比对正文、媒体和章节归属，交付源卡与副本映射。改稿仍走 G4。见[纯复制流程](references/pure-copy.md)。
 
 [![License: MIT](https://img.shields.io/github/license/Cognifair/memo-cardest?color=2f6f4f&label=license)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4b5563)

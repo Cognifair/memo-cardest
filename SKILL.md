@@ -2,10 +2,10 @@
 name: memo-cardest
 description: 墨卡大师 Memo-Cardest，把学习材料拆成墨墨记忆卡（Markji），设计题型与正文，经官方 API、TXT 文件或 TXT 加官网 APKG 中转（图片、音频）交付；也处理改卡、牌组、批量删除（DELETE 章）及表格、OCR、卡跳跳、Anki 支线路由。开工先做启动同步。用户说墨卡大师、Memo-Cardest、MC4、Memo_Card_Maker、墨墨制卡、墨记制卡，或要求连接墨墨 API、修改牌组卡片时使用。不用于墨墨背单词；仅 OCR 或文档转换使用 memo-mineruocr。
 metadata:
-  version: "4.0.23"
+  version: "4.0.24"
 ---
 
-# 墨卡大师 Memo-Cardest v4.0.23
+# 墨卡大师 Memo-Cardest v4.0.24
 
 <!-- memo-maintenance:begin -->
 **维护收尾**：实际修改本技能文件并验证后，结束前调用 `maimemo-publisher` 执行本地 Beta 升版与同步；冲突就报告阻塞。只读排查、普通业务不触发，同批重试不重复升号，也不授权推送。
@@ -21,6 +21,7 @@ metadata:
 
 - **AUTO**：「启用 AUTO 模式」或针对整项制卡说「你自己看着办」→ 先读 [AUTO 模式](references/auto-mode.md)。只委托本任务的普通决策，不替用户选导入路线或授权写入；明确只读、只预览或只交 TXT 优先。
 
+- **同牌组原样复制到新章，保留原卡** → 优先走[纯复制](references/pure-copy.md)。用 copy 冻结源卡，不按新稿重截图；确认目标、范围与写入许可，试写后逐卡独立 GET，最终核对成员、数量和顺序。改内容、换媒体或无完整快照走普通 G4；混合批次拆开或整批走 G4。
 - **合并牌组**（如“把 A 并到 B”）→ 先读 [独立合并流程](references/merge-decks.md)，不走普通制卡的 G0–G4；读取 API 凭证前仍须读 [凭证规则](references/credentials.md)。先只读盘点，确认目标、合并路线和预览后才写入；AI 不删除源牌组，不调用 DELETE 章流程。
 - **已有卡片同章挪位／重排** → 按需读 [OpenAPI 同章重排](references/reorder-cards.md)；沿用 S0、API 写入授权和进度门禁，不走正文制卡流程。
 - **TXT 路线原位改卡** → 用 `memo-txt` 的 [官网 Excel 批量修改](references/txt-workflow.md#已有卡正文修改官网-excel)，不走 TXT 新建；纯正文不走中转，换已有图才用 APKG 取引用，最终仍一次写回 Excel。OpenAPI 改卡不变。
@@ -133,7 +134,7 @@ API 批量写正文（含接手旧会话）：先运行 `python -B scripts/api_b
 
 **API 任务范围**：写前从独立来源清单冻结整项任务应交付的卡片键；每批仍用自己的 journal。单批通过只算批次完成，最终走 [任务级交付](references/creator-preview.md#api-任务级交付)，不以已经写出的批次倒推任务范围。
 
-**取证对象**：TXT 新建卡用 Memo-TXT finalize 和 [TXT 门禁](references/txt-visual-gate.md) 验最终文件；Excel 改卡用同套视觉验收核对实际改动正文，回执绑定定稿 Excel，不交 TXT 导入教程；API 在首笔写入前用 `api_batch.py next` 核对全批待写回执，写后仍按 [API 回读门禁](references/api-visual-gate.md) 验独立 GET 的实际正文。上传后必须全量独立回读并程序比对，一致且证据齐全的卡不重新渲染、截图或看图；仅差异及证据不足的卡补证、复审，不能以视觉通过覆盖数据差异。发现自身错误须留反馈 Markdown，修后复验。已写入但未通过时报「已写入，回读验收未完成」；验收过但平台未就绪报「验收通过 · 待交接」。纯移卡不走正文门禁。
+**取证对象**：TXT 新建卡用 Memo-TXT finalize 和 [TXT 门禁](references/txt-visual-gate.md) 验最终文件；Excel 改卡用同套视觉验收核对实际改动正文，回执绑定定稿 Excel，不交 TXT 导入教程；API 在首笔写入前用 `api_batch.py next` 核对全批待写回执，写后仍按 [API 回读门禁](references/api-visual-gate.md) 验独立 GET 的实际正文。上传后必须全量独立回读并程序比对，一致且证据齐全的卡不重新渲染、截图或看图；仅差异及证据不足的卡补证、复审，不能以视觉通过覆盖数据差异。发现自身错误须留反馈 Markdown，修后复验。已写入但未通过时报「已写入，回读验收未完成」；验收过但平台未就绪报「验收通过 · 待交接」。纯移卡不走正文门禁。[纯复制](references/pure-copy.md)以源快照、写前复核和全量回读代替正文视觉与平台交接。
 
 API 创建、修改或移动卡片前先读 [上传进度协议](references/upload-progress.md)，接入 `UploadTask`（登记、begin、记录写入与独立回读）。接不上就停下说明进度不可用，不先写。任何自定义 API 写脚本须先过 `scripts/check_api_write_script.py`，不通过就停下重写。
 

@@ -104,9 +104,13 @@ def make_journal(plan):
         require(key not in seen, "duplicate_source_key")
         seen.add(key)
         operation = entry["operation"]
-        require(operation in ("create", "update", "move"), "unsupported_operation")
-        expected = snapshot(entry["expected"], new=operation == "create")
-        if operation == "create":
+        require(operation in ("create", "update", "move", "copy"), "unsupported_operation")
+        expected = snapshot(entry["expected"], new=operation in ("create", "copy"))
+        if operation == "copy":
+            import copy_batch
+            baseline = snapshot(entry["baseline"])
+            copy_batch.validate_entry(entry, baseline, expected, targets)
+        elif operation == "create":
             require(entry["baseline"] is None, "create_baseline_must_be_null")
             baseline = None
         else:
@@ -126,6 +130,10 @@ def make_journal(plan):
         items.append({**entry, "baseline": baseline, "expected": expected,
                       "bound_card_id": expected["card_id"], "status": "planned",
                       "verification": None, "history": [{"at": now(), "state": "planned"}]})
+    if any(i["operation"] == "copy" for i in items):
+        require(all(i["operation"] == "copy" for i in items), "copy_mixed_batch_requires_g4")
+        require(len({(i["expected"]["deck_id"], i["expected"]["chapter_id"]) for i in items}) == 1,
+                "copy_requires_one_destination")
     return {"schema_version": SCHEMA_VERSION, "task_id": plan["task_id"],
             "account_alias": plan["account_alias"], "created_at": now(), "items": items}
 
@@ -148,7 +156,7 @@ def validate_journal(journal):
         require(item["history"][-1]["state"] == item["status"], "invalid_history")
         if item["bound_card_id"] is not None:
             identifier(item["bound_card_id"])
-        if item["operation"] != "create":
+        if item["operation"] not in ("create", "copy"):
             require(item["bound_card_id"] == item["expected"]["card_id"], "identity_changed")
         if item["status"] in ("written", "verified", "mismatch"):
             require(item["bound_card_id"] is not None, "missing_bound_id")
@@ -156,10 +164,11 @@ def validate_journal(journal):
         if item["status"] in ("verified", "mismatch"):
             require(verification is not None, "missing_verification")
         if verification is not None:
-            keys(verification, ("checked_at", "differences", "observed", "basis"))
+            optional = ("media_sha256",) if item["operation"] == "copy" else ()
+            keys(verification, ("checked_at", "differences", "observed", "basis"), optional)
             require(verification["basis"] == "caller_supplied_get_snapshot", "invalid_verification")
             require(isinstance(verification["differences"], dict)
-                    and set(verification["differences"]) <= set(FIELDS), "invalid_verification")
+                    and set(verification["differences"]) <= set(FIELDS) | set(optional), "invalid_verification")
             observed = verification["observed"]
             keys(observed, ("deck_id", "chapter_id", "card_id", "grammar_version",
                             "content_length", "content_sha256"))
@@ -176,6 +185,9 @@ def validate_journal(journal):
         if "source_material" in item:
             plan["items"][-1]["source_material"] = item["source_material"]
     make_journal(plan)
+    if plan["items"][0]["operation"] == "copy":
+        import copy_batch
+        copy_batch.validate_results(journal)
     return journal
 
 
@@ -267,7 +279,7 @@ def apply(journal, action, key, card_id=None, actual=None):
     number, item = next(((n, i) for n, i in enumerate(journal["items"], 1) if i["key"] == key), (0, None))
     require(item is not None, "unknown_item")
     state = item["status"]
-    if action in ("begin", "verify") and item["operation"] != "move":
+    if action in ("begin", "verify") and item["operation"] not in ("move", "copy"):
         source = item.get("source_material")
         require(source is not None, "source_material_required: declare non_docx or supply DOCX coverage manifest")
         body = item["expected"]["content"]
@@ -304,8 +316,15 @@ def apply(journal, action, key, card_id=None, actual=None):
         require(state in ("uncertain", "written", "mismatch", "verified"), "invalid_transition")
         require(item["bound_card_id"] is not None, "unbound_create_requires_reconciliation")
         expected = {**item["expected"], "card_id": item["bound_card_id"]}
+        extra = {}
+        if item["operation"] == "copy":
+            import copy_batch
+            actual, hashes = copy_batch.unpack(actual)
+            extra["media_sha256"] = hashes
         differences = compare(expected, snapshot(actual))
-        item["verification"] = {"checked_at": now(), "differences": differences,
+        if extra and extra != item["source_material"]:
+            differences["media_sha256"] = extra["media_sha256"]
+        item["verification"] = {**extra, "checked_at": now(), "differences": differences,
                                 "observed": {**{f: actual[f] for f in FIELDS if f != "content"},
                                              "content_length": len(actual["content"]),
                                              "content_sha256": hashlib.sha256(actual["content"].encode("utf-8")).hexdigest()},
@@ -360,7 +379,10 @@ def mutate(path, action, key=None, card_id=None, actual=None, plan=None, *, fetc
                     require_running(item["expected"]["deck_id"])
                 except WriteStopped as exc:
                     raise JournalError(str(exc)) from exc
-                if item["operation"] != "move":
+                if item["operation"] == "copy":
+                    import copy_batch
+                    copy_batch.before_write(path, journal, key, fetch_baseline)
+                elif item["operation"] != "move":
                     require_pic_prefix(item, next(n for n, i in enumerate(journal["items"], 1) if i is item))
                     from api_batch_gate import authorize
                     try:

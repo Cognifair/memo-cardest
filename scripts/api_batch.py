@@ -43,6 +43,13 @@ def inspect(args, out):
                    stage=stage, missing=missing,
                    next=dict(action=action, **({"argv": argv} if argv else {})))
 
+    if ledger.is_file():
+        raw = gate.read(ledger)
+        if any(i.get("operation") == "copy" for i in raw["items"]):
+            import copy_batch
+            gate.need(args.pilot_review_mode != "client", "copy_requires_separate_requested_client_review")
+            return copy_batch.route(ledger, journal.validate_journal(raw), out, step)
+
     gate_args = ("--journal", ledger)
     plan_args = ("--plan", plan_path)
     api_args = (*plan_args, *gate_args, "--snapshots", snapshots, "--width", args.width)

@@ -34,7 +34,7 @@
 - `create`：`baseline: null`，`expected.card_id: null`，其余字段完整；新 ID 在成功写响应后登记。
 - `update`：基线与预期保持牌组、章节、卡片身份不变；实际写入所用的 `baseline` 另加线上 GET 的整数 `revision`。旧清单可读、可做写后核验，但缺版本不能开始更新。写前通过 [UploadTask 实时版本门禁](upload-progress.md#修改已有卡写前实时版本门禁)；CLI 的 `begin` 不接受外部快照文件来代替实时 GET。若需移动另设计划，不重复登记同一卡片。
 - `move`：保持牌组、卡片 ID、正文与语法版本不变，可跨章或同章挪位。DELETE 章交接仍按原批量删除规则执行。
-- 脚本只登记卡片级 create/update/move；牌组、章节和媒体操作仍按现有流程处理，不能把卡片清单报告当作这些操作已验收。
+- 脚本只登记卡片级 create/update/move 和独立的 [copy](pure-copy.md)；牌组、章节和媒体操作仍按现有流程处理，不能把卡片清单报告当作这些操作已验收。
 - 快照使用 `deck_id/chapter_id/card_id/content/grammar_version` 五个字段，正文更新的写前两份快照另带 `revision`。GET 未直接返回章节时，必须从本次只读章节成员列表确定；不能用预期章节填充“实际值”。示例数字不是固定值。
 
 ## 执行顺序

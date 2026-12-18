@@ -2,6 +2,20 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v4.0.24 — 2026-12-18
+
+影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, references/pure-copy.md, references/change-journal.md, references/content-acceptance.md, references/merge-decks.md, scripts/copy_batch.py, scripts/change_journal.py, scripts/upload_task.py, scripts/upload_example.py, scripts/test_copy_batch.py, tests, version.json)
+
+### 新增
+
+- 同牌组原样复制到新章：`copy_batch.py` 冻结源快照，支持纯复制路线；写前复核、试写和全量独立回读，不按新稿重截图。
+- 纯复制使用源卡快照、写前复核与全量回读代替正文视觉和平台交接；改内容、换媒体或无完整快照仍走普通 G4。
+- 混合批次需拆开或整批走 G4；合并牌组流程补充与纯复制的边界。
+
+### 变更
+
+- `change_journal`、`UploadTask` 和 API 批量入口接入纯复制计划/provenance；上传示例同步。
+- 新增纯复制回归测试与说明；不改变普通制卡、改卡、删除与合并契约。
 ## v4.0.23 — 2026-12-16
 
 影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, references/review-v2.md, references/review-policy.json, API/TXT 视觉门禁, deliver.py, task_delivery.py, tests, version.json)

@@ -14,6 +14,8 @@ def upload(journal_path, adapter, *, task_uuid=None, session_id=None, visual_sna
     with UploadTask.open(journal_path, task_uuid=task_uuid, session_id=session_id,
                          execution=adapter.execution_plan) as task:
         initial = task.snapshot()
+        if initial["items"][0]["operation"] == "copy":
+            return upload_copies(task, initial, adapter)
         allowed = eligible_keys(journal_path, initial)
         for item in initial["items"]:
             key = item["key"]
@@ -39,3 +41,27 @@ def upload(journal_path, adapter, *, task_uuid=None, session_id=None, visual_sna
             if status != "verified":
                 break
         return task.finish()
+
+
+def upload_copies(task, initial, adapter):
+    """One confirmed creation at a time; resume known IDs by GET only."""
+    import copy_batch
+    copy_batch.approved(task.journal, initial)
+    for item in initial["items"]:
+        key = item["key"]
+        if item["status"] == "verified":
+            continue
+        if item["status"] == "planned":
+            result = task.execute_write(key, lambda: adapter.create_copy(dict(item["expected"])),
+                                        adapter.classify, fetch_baseline=adapter.fetch_source)
+            if result.kind != "confirmed":
+                return task.finish()
+            cid = result.card_id
+        elif item["status"] in ("written", "mismatch"):
+            cid = item["bound_card_id"]
+        else:
+            return task.finish()
+        if task.verify(key, lambda: adapter.fetch_copy(item["expected"]["deck_id"], cid)) != "verified":
+            return task.finish()
+    copy_batch.audit(task.journal, adapter.fetch_chapter)
+    return task.finish()

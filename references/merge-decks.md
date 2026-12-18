@@ -1,5 +1,7 @@
 # 牌组合并（Merge Decks）
 
+同牌组只将选定卡片原样复制到新章节走[纯复制](pure-copy.md)，跨牌组合并仍按下文。
+
 ## 主流程门禁与交接
 
 - 先只读盘点，运行 `python -B scripts/merge_plan.py ...`；未完成盘点与预览前不写卡。

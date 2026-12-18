@@ -1,5 +1,7 @@
 # API 正文批次统一入口
 
+同牌组保留原卡、原样复制到新空章时先按[纯复制](pure-copy.md)冻结，仍用 next 查 copy_confirmation → copy_pilot → copy_expand → copy_chapter → delivered，无需视觉计划或新旧视觉回执。下文仅适用于普通正文批次。
+
 待写正文定稿后、首笔试卡写入前，按 [检查平台交接](creator-preview.md#写前交接) 把预载全批的链接交给制作者，等实际写入确认。
 
 适用于同一牌组、同一原始 journal 的 API v3 批量创建／修改正文。新开批次或接手其他 Agent 时先查：

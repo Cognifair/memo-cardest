@@ -443,6 +443,9 @@ def check_sources(sources, *, reason):
 
 
 def eligible_keys(journal, state):
+    if state["items"][0]["operation"] == "copy":
+        import copy_batch
+        return set(copy_batch.eligible(journal, state))
     body = body_items(state)
     if not body:
         return {i["key"] for i in state["items"]}
