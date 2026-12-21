@@ -395,6 +395,18 @@ def current_prewrite(journal, inputs):
     return None
 
 
+def untracked_creates(journal, state):
+    """An independent create log is a reason to reconcile, never proof of a successful GET."""
+    receipts = Path(journal).with_name("created-receipts.json")
+    if not receipts.is_file():
+        return []
+    actual = read(receipts)
+    need(isinstance(actual, dict), "invalid_external_creation_receipts")
+    return [item["key"] for item in state["items"]
+            if item["operation"] == "create" and item["status"] == "planned"
+            and item["key"] in actual]
+
+
 def authorize(journal, state, key, *, writing=True):
     entry = paths(journal, state, key)
     if entry is None:
@@ -408,6 +420,7 @@ def authorize(journal, state, key, *, writing=True):
         need(read(root / "local.json")["binding_sha256"] == file_sha(root / "binding.json"),
              "g4_local_pilot_binding_changed")
     if writing:
+        need(not untracked_creates(journal, state), "g4_external_creates_require_readback")
         inputs = prewrite_inputs(journal, state, binding)
         need(current_prewrite(journal, inputs), "g4_prewrite_creator_handoff_required")
     if key not in binding["pilot_keys"]:

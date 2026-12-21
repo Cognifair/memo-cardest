@@ -33,6 +33,16 @@ class ApiWriteScriptTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_session_writes_need_real_calls_not_comments_or_strings(self):
+        setup = ('import requests\ns = requests.Session()\nurl = "https://open.maimemo.com/markji/cards"\n'
+                 '# UploadTask.open("journal.json")\nexample = "task.execute_write(key, send)"\n')
+        for write in ('s.post(url, json={})', 'self.session.put(url, json={})', 's.request("patch", url)'):
+            with self.subTest(write=write):
+                self.assertEqual(self.run_script(setup + write).returncode, 1)
+        guarded = 'with UploadTask.open("journal.json") as task:\n    task.execute_write(key, lambda: s.post(url), classify)'
+        self.assertEqual(self.run_script(setup + guarded).returncode, 0)
+        self.assertEqual(self.run_script(setup + 's.get(url)  # s.post(url)').returncode, 0)
+
     def test_read_only_script_passes(self):
         result = self.run_script(
             'import urllib.request\n'

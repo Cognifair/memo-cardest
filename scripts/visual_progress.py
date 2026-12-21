@@ -7,6 +7,7 @@ from threading import Event, Thread
 from uuid import uuid4
 
 from scan_progress import ScanProgress, _session_id
+from activity_progress import creator_signal
 from upload_task import RegistryUnavailable
 
 
@@ -14,11 +15,16 @@ def run_with_visual_progress(args, run):
     if args.command not in {"capture", "verify"} or not _session_id():
         return run(args)
     try:
-        cards = json.loads(args.plan.read_text(encoding="utf-8-sig"))["cards"]
+        plan = json.loads(args.plan.read_text(encoding="utf-8-sig"))
+        cards = plan["cards"]
     except (OSError, ValueError, KeyError, TypeError):
         cards = None
     if not isinstance(cards, list) or not cards:
         return run(args)
+    # Retire an older draft even if capture dies or the agent skips deliver.py.
+    # Exclude API readback subsets and diagnostic runs.
+    if not hasattr(args, "journal") and not plan.get("diagnostic_only"):
+        creator_signal("检查平台待交接", "AI 核验中，无须代验")
     directory = None
     try:
         directory = TemporaryDirectory(prefix="memo-visual-progress-")

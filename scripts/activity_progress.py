@@ -17,7 +17,7 @@ from upload_task import registry_dir
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
 def activity_dir() -> Path:
@@ -27,11 +27,12 @@ def activity_dir() -> Path:
 
 
 class ActivityProgress:
-    def __init__(self, task_id: str, label: str, detail: str = "", *, stage: str = "debug"):
+    def __init__(self, task_id: str, label: str, detail: str = "", *, stage: str = "debug", preview=None):
         self.task_id = task_id
         self.label = label
         self.detail = detail
         self.stage = stage
+        self.preview = preview
         self.session_id = (os.environ.get("DSH_SESSION_ID") or "").strip()
         if self.session_id and not self.session_id.startswith("session-"):
             self.session_id = "session-" + self.session_id
@@ -63,6 +64,7 @@ class ActivityProgress:
             "stage": self.stage,
             "label": self.label,
             "detail": self.detail,
+            **({"creator_preview": self.preview} if self.preview else {}),
             "started_at": self.started_at,
             "updated_at": _now(),
             "pid": os.getpid(),
@@ -88,3 +90,15 @@ class ActivityProgress:
     def __exit__(self, exc_type, exc, tb):
         self.close()
         return False
+
+
+def creator_signal(label, detail, preview=None):
+    """A Studio notice is neither a chat message nor consent to write."""
+    session = os.environ.get("DSH_SESSION_ID", "").strip()
+    if not session:
+        return "no_session"
+    try:
+        ActivityProgress("creator-handoff-" + session, label, detail, preview=preview, stage="creator_handoff")
+        return "registered"
+    except (OSError, ValueError, RuntimeError):
+        return "unavailable"

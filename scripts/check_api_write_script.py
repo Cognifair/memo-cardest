@@ -8,38 +8,47 @@ unregistered writer and must be rewritten before running.
 from __future__ import annotations
 
 import argparse
+import ast
 import re
 from pathlib import Path
 
-WRITE_PATTERNS = [
-    r"Request\s*\([^)]*\bdata\s*=",
-    r"method\s*=\s*['\"](?:POST|PUT|PATCH|DELETE)",
-    r"\brequests\.(?:post|put|patch|delete)\b",
-    r"\.request\s*\(\s*['\"](?:POST|PUT|PATCH|DELETE)",
-    r"\burlopen\s*\([^)]*data\s*=",
-]
-REGISTRATION_PATTERNS = [
-    r"\bUploadTask\b",
-    r"\bchange_journal\b",
-    r"\bWriteResult\b",
-]
+WRITE_VERBS = {"post", "put", "patch", "delete"}
+
+
+def is_write(call: ast.Call) -> bool:
+    fn = call.func
+    name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
+    if name in WRITE_VERBS:
+        return True  # requests.post, s.post, self.session.post, imported post ...
+    if name not in {"request", "Request", "urlopen"}:
+        return False
+    if name in {"Request", "urlopen"} and (len(call.args) > 1 or any(k.arg == "data" for k in call.keywords)):
+        return True
+    verbs = [k.value for k in call.keywords if k.arg == "method"]
+    if name == "request":
+        verbs.extend(call.args[:1])
+    return any(isinstance(v, ast.Constant) and str(v.value).lower() in WRITE_VERBS for v in verbs)
 
 
 def inspect_source(text: str) -> list[str]:
-    issues = []
-    if re.search(r"(?:open\.maimemo\.com|/markji/)", text):
-        writes = [pattern for pattern in WRITE_PATTERNS if re.search(pattern, text)]
-        registered = [pattern for pattern in REGISTRATION_PATTERNS if re.search(pattern, text)]
-        if writes and not registered:
-            issues.append("raw API writer detected without UploadTask/change_journal")
-        if writes and registered and not (
-            re.search(r"\bUploadTask\s*\.\s*open\s*\(", text)
-            and re.search(r"\.\s*(?:execute_write|retry_rejected)\s*\(", text)
-        ):
-            issues.append("HTTP writes must run inside UploadTask.execute_write/retry_rejected; begin/open alone does not hold the deck lock")
-        if re.search(r"\b(?:POST|PUT|PATCH)\b", text) and not registered:
-            issues.append("HTTP write method present without progress registration")
-    return issues
+    if not re.search(r"(?:open\.maimemo\.com|/markji/)", text):
+        return []
+    try:
+        tree = ast.parse(text.lstrip("\ufeff"))
+    except SyntaxError as exc:
+        return [f"cannot inspect Python at line {exc.lineno}"]
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    if not any(map(is_write, calls)) and not any(
+        isinstance(n, ast.Constant) and str(n.value).lower() in WRITE_VERBS for n in ast.walk(tree)
+    ):
+        return []
+    methods = [node.func for node in calls if isinstance(node.func, ast.Attribute)]
+    if not any(f.attr == "open" and (getattr(f.value, "id", None) == "UploadTask" or
+                                     getattr(f.value, "attr", None) == "UploadTask") for f in methods):
+        return ["raw API writer detected without UploadTask.open; check the live creator preview before writing"]
+    if not any(f.attr in {"execute_write", "retry_rejected"} for f in methods):
+        return ["HTTP writes must run inside UploadTask.execute_write/retry_rejected; begin/open alone does not hold the deck lock"]
+    return []
 
 
 def main(argv=None) -> int:

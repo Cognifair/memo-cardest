@@ -1045,6 +1045,60 @@ async function loadLocalMedia(file){
 }
 const imageKinds=new Set(['image_origin_unverified','image_unverified','local_image_failed']);
 const imageKey=x=>JSON.stringify([x.value,x.side,x.state??null,x.imageIndex]);
+// Bind new captures to the local renderer and browser as well as the official assets.
+async function captureRuntime(){
+ const chrome=process.env.MARKJI_CHROME||path.join(process.env.ProgramFiles||'C:/Program Files','Google/Chrome/Application/chrome.exe');
+ const browser=await fs.stat(chrome);
+ return sha(JSON.stringify([process.platform,os.release(),chrome,browser.size,browser.mtimeMs,
+  sha(await fs.readFile(__filename)),sha(await fs.readFile(path.join(__dirname,'markji-official-editor.mjs')))]));
+}
+async function readCandidates(report,cardWidth,runtime){
+ let input='';
+ process.stdin.setEncoding('utf8');
+ for await(const chunk of process.stdin)input+=chunk;
+ const old=JSON.parse(input),equal=require('node:util').isDeepStrictEqual;
+ // Earlier G4 v2 indices bound the official component, its assets, origin and width only.
+ if(old.renderer!=='official-web-editor'||old.renderer!==report.cardRenderer||old.origin!==report.origin||
+    old.width!==cardWidth||old.runtime!==null&&old.runtime!==runtime||
+    !equal(old.files,report.engine.files)||!equal(old.assets,report.cardRendererAssets))return null;
+ return old;
+}
+function shotName(card,index){
+ return 'card-'+String(card).padStart(3,'0')+(index?'-part-'+String(index+1).padStart(2,'0'):'')+'.png';
+}
+async function reuseCard(previous,card,item,lines,refs,media,dest){
+ const prior=previous.cards[card-1];
+ if(!prior||prior.chapter!==item.chapter||
+    prior.content!==sha(lines.slice(item.sourceLine-1,item.sourceLastLine).join('\n')))return null;
+ const old=prior.evidence,segments=old.segments;
+ // Match the bytes actually loaded for this card, not just an ID or a manifest path.
+ if(!segments.length||segments.some(s=>s.card!==old.card||s.cardWidth!==previous.width||
+    s.pixelStatus!=='varied'||s.horizontallyClipped!==false||s.formulaLocations?.length||
+    (s.imageLocations??[]).length!==refs.length))return null;
+ for(const ref of refs){
+  const image=media.get(ref.value);
+  if(!image?.sha256||!imageCovered(ref,segments)||
+     segments[0].imageLocations.find(x=>imageKey(x)===imageKey(ref)).imageSha256!==image.sha256)return null;
+ }
+ // Never follow paths in an old report. Check the entire ordered set before writing
+ // any parts; a missing tail must cause a fresh capture of this whole card.
+ const buffers=[];
+ for(const s of segments){
+  if(!/^[a-f0-9]{64}$/.test(s.pngSha256))return null;
+  const png=await fs.readFile(path.join(previous.directory,s.pngSha256)).catch(()=>null);
+  if(!png||sha(png)!==s.pngSha256||png.length<33||png.readUInt32BE(16)!==s.pngWidth||
+     png.readUInt32BE(20)!==s.pngHeight)return null;
+  buffers.push(png);
+ }
+ const record={card,complete:true,file:shotName(card,0),segments:[],
+  reusedFrom:{reportSha256:previous.report,card:old.card}};
+ for(const [i,part] of segments.entries()){
+  const file=shotName(card,i),target=path.join(dest,file);
+  await fs.writeFile(target,buffers[i]);
+  record.segments.push({...part,card,file,path:target});
+ }
+ return record;
+}
 function imageCovered(reference,segments){
  let edge=null, box=null;
  for(const part of segments){
@@ -1067,9 +1121,11 @@ function imageCovered(reference,segments){
 }
 async function main(){
  const argv=process.argv.slice(2), args=[];
- let mediaFile,cardWidth=null,jobs=null;
+ let mediaFile,cardWidth=null,jobs=null,reuse=false;
  for(let i=0;i<argv.length;i++){
-  if(argv[i]==='--media-manifest'){
+  if(argv[i]==='--reuse-stdin'){
+   reuse=true;
+  }else if(argv[i]==='--media-manifest'){
    if(mediaFile||!argv[i+1]||argv[i+1].startsWith('--'))throw Error('--media-manifest 需要唯一的清单路径');
    mediaFile=argv[++i];
   }else if(argv[i]==='--width'){
@@ -1091,6 +1147,7 @@ async function main(){
  const flags=['--offline','--fresh','--refresh-cache','--serve','--gate','--all-cards','--all','--issues','--official-card','--legacy-shell'], positional=args.filter(a=>!flags.includes(a)&&!cardFlag.test(a)),input=positional[0];
  const captureMode=all||issues||picked.length>0||gate;
  const fullCard=refresh||live||captureMode&&!legacyShell;
+ if(reuse&&!(gate&&all&&explicitOfficial))throw Error('增量取证仅限完整官网卡面门禁');
  if(fresh&&offline||refresh&&(args.length!==1||mediaFile||jobs!==null||cardWidth!==null))
   throw Error('--refresh-cache 必须独立使用；--fresh 和 --offline 不能同时使用');
  if(jobs!==null&&!captureMode)throw Error('--jobs 仅支持截图模式');
@@ -1216,6 +1273,9 @@ async function main(){
   const evidence=[];
   const flagged=[...new Set(localFindings.map(x=>x.card))].sort((a,b)=>a-b);
   const selected=all?Array.from({length:result.cards},(_,i)=>i+1):picked.length?picked:issues?flagged:flagged.slice(0,12);
+  const runtime=gate&&all?await captureRuntime():null;
+  const previous=reuse?await readCandidates(report,cardWidth,runtime):null;
+  const lines=previous?raw.replace(/\r\n?/g,'\n').split('\n'):[];
   const captureStarted=performance.now();
   const workers=Math.min(jobs??1,selected.length);
   let nextIndex=0;
@@ -1226,8 +1286,12 @@ async function main(){
    let edge=null,bounds=null,scroll=0;
    try{
     const localMedia=mediaFor?await mediaFor(refs.map(x=>x.value)):new Map();
+    if(previous){
+     const cached=await reuseCard(previous,card,result.inventory[card-1],lines,refs,localMedia,dest);
+     if(cached)return {record:cached,captureFindings};
+    }
     for(let i=0;i<32;i++){
-     const file='card-'+String(card).padStart(3,'0')+(i?'-part-'+String(i+1).padStart(2,'0'):'')+'.png';
+     const file=shotName(card,i);
      const {capture,findings}=await render(snapshot,raw,path.join(dest,file),await fs.mkdtemp(path.join(job,'chrome-')),false,false,card,scroll,940,fullCard,localMedia,cardWidth);
      for(const f of findings)if(['local_image_failed','image_layout_unverified'].includes(f.kind)&&
         !captureFindings.some(x=>x.kind===f.kind&&imageKey(x)===imageKey(f)))captureFindings.push(f);
@@ -1298,7 +1362,11 @@ async function main(){
    return {...f,screenshotMatch:exact.length?'formula_location':candidates.length?'side_and_state':'no_capture',
     screenshotPaths:(exact.length?exact:candidates).map(s=>s.path)};
   });
-  report.screenshots={scope,allCardsCaptured,inputChanged:changed,selected,evidence,workers,captureMilliseconds,...(cardWidth?{cardWidth}: {})};
+  const reused=evidence.filter(r=>r.reusedFrom).length;
+  const captureStats={reused,rendered:evidence.length-reused,
+   rendered_cards:evidence.filter(r=>!r.reusedFrom).map(r=>r.card)};
+  report.screenshots={scope,allCardsCaptured,inputChanged:changed,selected,evidence,workers,captureMilliseconds,
+   runtime,captureStats,...(cardWidth?{cardWidth}: {})};
   if(gate){
    const verdict=lint?.errors?.length?'block':origin==='fallback-snapshot'?'unverified':blocking.length?'block':!match||changed||unknown.length||unfinished?'unverified':'pass';
    report.gate={verdict,countAndAnswerLinesMatch:match,inputChanged:changed,lint,blocking,unverified:unknown,evidence,evidenceScope:scope,allCardsCaptured,aiVisualReview:'not_run'};
@@ -1306,7 +1374,7 @@ async function main(){
   }else if(changed||unfinished||fullCard&&origin==='fallback-snapshot')process.exitCode=3;
  }
  await fs.writeFile(path.join(dest,'report.json'),JSON.stringify(report,null,2));
- console.log(JSON.stringify({origin,parser:snapshot.meta.parser,cardRenderer:result.cardRenderer,cards:result.cards,inputSha256:report.inputSha256,findings:report.findings.length,verdict:report.gate?.verdict,output:dest,report:path.join(dest,'report.json'),screenshots:report.screenshots?.evidence.map(e=>({card:e.card,complete:e.complete,files:e.segments.map(s=>s.path),error:e.error})),fallbackReason}));
+ console.log(JSON.stringify({origin,parser:snapshot.meta.parser,cardRenderer:result.cardRenderer,cards:result.cards,inputSha256:report.inputSha256,findings:report.findings.length,verdict:report.gate?.verdict,output:dest,report:path.join(dest,'report.json'),captureStats:report.screenshots?.captureStats,screenshots:report.screenshots?.evidence.map(e=>({card:e.card,complete:e.complete,files:e.segments.map(s=>s.path),error:e.error})),fallbackReason}));
  if(live){
   const media=mediaFor?await mediaFor(result.findings.filter(f=>imageKinds.has(f.kind)).map(f=>f.value)):new Map();
   const identities=[...media].map(([id,item])=>[id,item.sha256??null]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);

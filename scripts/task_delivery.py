@@ -25,7 +25,7 @@ def load_scope(path, *, frozen=False):
 
 
 def collect(scope, journals):
-    from deliver import current
+    from deliver import current, health_digest
     expected = set(scope["keys"])
     seen, claimed, identities, chains = set(), set(), set(), set()
     ready, pending = [], []
@@ -61,7 +61,7 @@ def collect(scope, journals):
             continue
         seen.update(keys)
         ready.append(dict(journal=str(journal), proof_sha256=proof_sha, cards=len(keys),
-                          preview_url=handoff["preview_url"],
+                          preview_url=handoff["preview_url"], health_sha256=health_digest(handoff),
                           first=min(scope["_positions"][k] for k in keys)))
     return sorted(ready, key=lambda row: row["first"]), pending, expected - seen
 
@@ -101,7 +101,7 @@ def serve(page, stamp, token):
 
 
 def run(args):
-    from deliver import current, launch, signal
+    from deliver import current, health_digest, launch, preview_ready, signal
     if args.route == "freeze-task":
         source = load_scope(args.plan)
         gate.save_new(args.out.resolve(), dict(schema=1, kind="api_task_scope",
@@ -118,10 +118,11 @@ def run(args):
     if pending or missing:
         return dict(status="task_pending", expected_cards=total, ready_cards=total - len(missing),
                     missing_keys=sorted(missing), pending_batches=pending,
-                    studio=signal("任务待交接", f"{total - len(missing)}/{total} 张已交接")), 3
+                    studio=signal("任务待交接", f"{total - len(missing)}/{total} 张平台就绪")), 3
 
     if len(rows) == 1:
         url = rows[0]["preview_url"]
+        health = rows[0]["health_sha256"]
     else:
         receipt = path.with_name(path.name + ".handoff.json")
         stamp = gate.sha(json.dumps(rows, sort_keys=True).encode())
@@ -136,13 +137,13 @@ def run(args):
                 token = uuid.uuid4().hex
                 url, _ = launch([sys.executable, "-B", __file__, str(page), stamp, token],
                                 output / "preview.log", os.environ.copy(), stamp, token, "task-index")
-                save(receipt, dict(preview_url=url, token=token, txt_sha256=stamp,
-                                   proof_sha256=scope_sha, painted_media="task-index"))
+                old = dict(preview_url=url, token=token, txt_sha256=stamp,
+                           proof_sha256=scope_sha, painted_media="task-index")
+                save(receipt, old)
+            health = health_digest(old)
     gate.need(gate.file_sha(path) == scope_sha and collect(scope, args.journal) == (rows, [], set()),
               "本次交接期间任务或批次证据已变化")
-    return dict(status="complete", scope="task", reviewed_cards=total, preview_url=url,
-                studio=signal("任务完成", f"{total} 张已验收 · 检查平台已就绪"),
-                final_message=f"任务写前视觉验收及写后独立回读 {total}/{total} · [打开检查平台]({url}) · 真实客户端未验"), 0
+    return preview_ready("task", total, url, health, f"任务写前视觉验收及写后独立回读 {total}/{total}"), 0
 
 
 if __name__ == "__main__":

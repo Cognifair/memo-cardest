@@ -23,6 +23,22 @@ def next_step(root, *args, code=0):
 
 
 class BatchEntryTests(unittest.TestCase):
+    def test_external_receipt_blocks_restarting_prewrite_and_sending(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            batch = Path(tmp)
+            plan, frozen, ledger = setup(batch)
+            gate.stage(ledger, plan, frozen)
+            gate.save_new(batch / "created-receipts.json", {"q2": {"card_id": "created-id"}})
+            before = ledger.read_bytes()
+            result = next_step(batch, code=2)
+            self.assertEqual(result["stage"], "reconcile_external_creates")
+            self.assertEqual(result["read_only_keys"], ["q2"])
+            self.assertFalse(result["eligible_planned_keys"])
+            self.assertNotIn("argv", result["next"])
+            with self.assertRaisesRegex(ValueError, "external_creates_require_readback"):
+                gate.authorize(ledger, gate.read(ledger), "q1")
+            self.assertEqual(ledger.read_bytes(), before)
+
     def test_plan_and_freeze_are_ordered_and_read_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

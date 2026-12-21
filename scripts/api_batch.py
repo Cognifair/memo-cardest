@@ -49,6 +49,13 @@ def inspect(args, out):
             import copy_batch
             gate.need(args.pilot_review_mode != "client", "copy_requires_separate_requested_client_review")
             return copy_batch.route(ledger, journal.validate_journal(raw), out, step)
+        if (batch / "created-receipts.json").is_file():
+            external = gate.untracked_creates(ledger, journal.validate_journal(raw))
+            if external:
+                out.update(read_only_keys=external, external_creates=len(external))
+                return step("reconcile_external_creates", ["independent_get", "journal_reconciliation"],
+                            "创建回执与待写台账冲突。先核对已有 ID 和独立 GET；不重发、不重跑写前截图，"
+                            "不把创建回执当成验收。", blocked=True)
 
     gate_args = ("--journal", ledger)
     plan_args = ("--plan", plan_path)
@@ -203,13 +210,24 @@ def inspect(args, out):
         if not handoff:
             txt, prewrite_plan, _, _ = inputs
             shots, review = batch / "prewrite-shots", batch / "prewrite-review.json"
-            report = report_path(getattr(args, "prewrite_report", None), shots, "preview-*/report.json", "prewrite_report")
+            capture = command("check_txt_visual.py", "capture", txt, "--plan", prewrite_plan,
+                              "--output", shots, "--member", "pro", "--width", args.width, *capture_options)
+            explicit = getattr(args, "prewrite_report", None)
+            report = report_path(explicit, shots, "preview-*/report.json", "prewrite_report")
             if not report:
-                return step("prewrite_capture", ["prewrite_report"], "先用整批拟写定稿取证，尚不可写入试卡。",
-                            command("check_txt_visual.py", "capture", txt, "--plan", prewrite_plan,
-                                    "--output", shots, "--member", "pro", "--width", args.width, *capture_options))
+                return step("prewrite_capture", ["prewrite_report"],
+                            "核对整稿，先复用同任务预览的有效截图，仅补缺失或变化的卡。尚不可写入试卡。", capture)
             raw = txt.read_bytes()
             projection = gate.read(prewrite_plan)
+            if v2 and gate.read(report).get("screenshots", {}).get("allCardsCaptured") is False:
+                rows, _, _, _ = txt_visual.evidence_queue(report, raw, projection, args.width,
+                                                          recover_incomplete=True)
+                missing = [n for n, row in enumerate(rows, 1) if row is None]
+                gate.need(missing, "incomplete_report_missing_card_numbers")
+                out.update(incomplete_report=str(report), missing_cards=missing)
+                return step("prewrite_resume", ["complete_prewrite_report"],
+                            f"同稿缺 {len(missing)} 张截图，恢复完整卡并补图。新报告用 --prewrite-report 指定，不得写入。",
+                            [*capture, "--resume-report", str(report)])
             queue, report_sha, _, paste_sha = txt_visual.evidence_queue(report, raw, projection, args.width)
             review_basis = dict(txt_sha256=gate.sha(raw), plan_sha256=gate.file_sha(prewrite_plan),
                                 report_sha256=report_sha, web_paste_sha256=paste_sha)
@@ -224,7 +242,7 @@ def inspect(args, out):
                 out.update(review_report=str(report), review_queue=queue, review_binding=review_basis)
             if not review.is_file():
                 return step("prewrite_review", ["prewrite-review.json"],
-                            "全批逐卡对照来源、实看全部截图和分段，保存观察回执；尚不可写入。")
+                            "按 review_queue 对照来源，实看待审卡的全部分段，保存观察回执。不要重截整批或等待用户代验。")
             if v2:
                 ledger_reviews.review(store, review_basis, queue, review, report, write=False)
             else:
@@ -236,9 +254,10 @@ def inspect(args, out):
                         command("deliver.py", "api-prewrite", *gate_args, "--report", report, "--review", review,
                                 "--width", args.width, *media_args))
         out["prewrite_preview_url"] = handoff["preview_url"]
+        out["required_message"] = f"[打开检查平台]({handoff['preview_url']})"
         out["eligible_planned_keys"] = planned
         return step("expand" if released else "pilot_write", ["explicit_write_authorization"],
-                    "先把同批检查平台链接交给用户并确认实际写入范围；仅对已授权的 planned 键用 UploadTask 写入并独立 GET。")
+                    "核对当前稿链接已发到聊天；漏发先补发，勿等用户验收。仅对已授权的 planned 键用 UploadTask 写入并独立 GET。")
     if not released and requested == "client":
         out["checking"] = "client_pilot"
         if not native.is_file():
@@ -293,7 +312,8 @@ def inspect(args, out):
             row = current(root / "handoff.json", record["txt_sha256"], gate.file_sha(delivery_path))
             if row:
                 out["preview_url"] = row["preview_url"]
-                return step("delivered", [], "仅本批已交接；API 任务整体走 deliver.py task。")
+                return step("preview_ready", ["task_preview_in_reply"],
+                            "本批平台就绪；运行 deliver.py task，把总入口放进交付回复，不能只交文件。")
             media_args = ("--media-manifest", args.media_manifest.resolve()) if args.media_manifest else ()
             return step("handoff", ["reachable_creator_preview"],
                         "全量验收已通过；执行交付，把 final_message 放进回复。",

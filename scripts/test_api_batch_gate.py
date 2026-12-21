@@ -308,7 +308,7 @@ class ApiBatchGateTests(unittest.TestCase):
         gate.save_new(root / "prewrite-review.json", receipt(prewrite))
         cmd = next_step("prewrite_handoff")["next"]["argv"]
         before_write = run("deliver.py", *cmd[3:], code=0)
-        self.assertEqual(before_write["status"], "ready_for_confirmation")
+        self.assertEqual(before_write["status"], "preview_ready")
         self.assertEqual(next_step("pilot_write")["prewrite_preview_url"], before_write["preview_url"])
         with task_for(journal) as task:
             write_fixture(task, "q1")
@@ -381,10 +381,10 @@ class ApiBatchGateTests(unittest.TestCase):
             self.assertEqual(task.finish()["visual_delivery"], "pass")
             self.assertEqual(task.record["lifecycle"], "partial")
         handoff = run("deliver.py", "api", "--journal", journal, code=0)
-        self.assertEqual((handoff["status"], handoff["scope"]), ("batch_complete", "batch"))
-        batch_state = next_step("delivered")
+        self.assertEqual((handoff["status"], handoff["scope"]), ("preview_ready", "batch"))
+        batch_state = next_step("preview_ready")
         self.assertEqual((batch_state["status"], batch_state["preview_url"]),
-                         ("batch_complete", handoff["preview_url"]))
+                         ("pending", handoff["preview_url"]))
         self.assertEqual(run("deliver.py", "api", "--journal", journal, code=0)["preview_url"],
                          handoff["preview_url"])
         with task_for(journal) as task:

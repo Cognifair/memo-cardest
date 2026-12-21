@@ -57,6 +57,60 @@ def root_for(plan_path, plan):
     return location / fingerprint(plan.get("review_task") or str(base))[:20]
 
 
+def card_key(spec):
+    return spec.get("key") or fingerprint([spec["source_ref"], spec["chapter"]])
+
+
+def capture_set(root, report, report_sha, cards, source):
+    shots = report["screenshots"]
+    return dict(directory=str(root / "captures"), report=report_sha, source=source,
+                files=report["engine"]["files"], assets=report["cardRendererAssets"],
+                renderer=report["cardRenderer"], origin=report["origin"], runtime=shots.get("runtime"),
+                width=shots.get("cardWidth"), cards=cards)
+
+
+def capture_candidates(root, plan, width, refresh=(), *, plan_sha=None):
+    """Offer the last checked capture, never a verdict. The renderer checks current inputs."""
+    directory = root / "indices"
+    if not directory.is_dir():
+        return None
+    version = fingerprint(policy())
+    for path in sorted(directory.iterdir(), key=lambda p: p.stat().st_mtime_ns, reverse=True):
+        try:
+            index = json.loads(blob(directory, path.name))
+            binding = index["binding"]
+            if (index["inputChanged"] is not False or binding["schema"] != 2
+                    or binding["phase"] != "prewrite" or binding["policy_sha256"] != version
+                    or (plan_sha is not None and binding["plan_sha256"] != plan_sha)):
+                continue
+            report = json.loads(blob(root / "reports", binding["report_sha256"]))
+            shots = report["screenshots"]
+            if (report["inputSha256"] != binding["txt_sha256"] or report["gate"]["verdict"] != "pass"
+                    or report["findings"] or shots["inputChanged"] is not False
+                    or shots["scope"] != "all_cards" or shots["allCardsCaptured"] is not True
+                    or shots.get("cardWidth") != width):
+                continue
+            prior = {}
+            for row, item, evidence in zip(index["cards"], report["inventory"], shots["evidence"], strict=True):
+                if (row["card"] == item["card"] == evidence["card"] and evidence["complete"] is True
+                        and not evidence.get("error") and row["png_sha256"]
+                        and row["png_sha256"] == [s["pngSha256"] for s in evidence["segments"]]):
+                    prior[row["key"]] = dict(content=row["content_sha256"], chapter=item["chapter"],
+                                             evidence=evidence)
+            cards = []
+            for spec in plan["cards"]:
+                candidate = prior.get(card_key(spec))
+                if spec["card"] in refresh or (candidate and candidate["chapter"] != spec["chapter"]):
+                    candidate = None
+                cards.append(candidate)
+            if any(cards):
+                return capture_set(root, report, binding["report_sha256"], cards, "same_task")
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            # A missing or damaged index/report cannot provide any evidence.
+            continue
+    return None
+
+
 def check_exam(spec, body):
     """Compare independently frozen, visible exam fields. Don't strip meaningful punctuation."""
     expected = spec.get("exam")
@@ -88,7 +142,7 @@ def context(plan_path, plan, txt, report_path, queue, phase="prewrite"):
     sources = {}
     seen = set()
     for spec, actual, row in zip(plan["cards"], report["inventory"], queue, strict=True):
-        key = spec.get("key") or fingerprint([spec["source_ref"], spec["chapter"]])
+        key = card_key(spec)
         need(nonblank(key) and key not in seen, "稳定键缺失或重复，同来源多卡请提供独立 key")
         seen.add(key)
         source = spec.get("source_id")

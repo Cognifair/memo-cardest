@@ -14,7 +14,7 @@ import uuid
 
 import api_batch_gate as gate
 import check_txt_visual as visual
-from activity_progress import ActivityProgress
+from activity_progress import creator_signal as signal
 from change_journal import locked, save
 
 
@@ -115,15 +115,26 @@ def evidence(args):
     return args.txt.resolve(), result["txt_sha256"], report, report.parent, proof, result["reviewed_cards"]
 
 
-def signal(label, detail):
-    session = os.environ.get("DSH_SESSION_ID", "").strip()
-    if not session:
-        return "no_session"
-    try:
-        ActivityProgress("creator-handoff-" + session, label, detail)
-        return "sent"
-    except (OSError, ValueError, RuntimeError):
-        return "unavailable"
+def health_digest(row):
+    """Bind Studio to the exact live server and projection, without exporting its token."""
+    expected = dict(txt_sha256=row["txt_sha256"], token=row["token"], media_sha256=row["painted_media"])
+    if row.get("purpose") or row.get("prewrite_scope"):
+        expected["scope_sha256"] = row.get("prewrite_scope") or scope_sha256(row)
+    return gate.sha(json.dumps(expected, sort_keys=True, separators=(",", ":")).encode("ascii"))
+
+
+def preview_ready(scope, count, url, health, summary, **fields):
+    """Only the host can observe a link in an actual assistant reply."""
+    title = {"prewrite": "写前检查平台", "batch": "本批检查平台", "task": "最终检查平台"}[scope]
+    prompt = {"prewrite": "先发链接，已有本批授权则继续，缺授权只确认实际上传或写入。",
+              "batch": "本批平台就绪；继续 deliver.py task，在最终回复给出总入口。",
+              "task": "交付回复必须含此链接；文件、命令输出和面板状态不能代替。"}[scope]
+    return dict(status="preview_ready", scope=scope, chat_delivery="pending",
+                final_message=f"[打开检查平台]({url}) · {summary} · 真实客户端未验",
+                next_action=prompt + "不等用户打开、签收或代验。",
+                preview_url=url, reviewed_cards=count,
+                studio=signal(title + "已就绪", f"{count} 张 · 待发链接",
+                              dict(scope=scope, url=url, health_sha256=health, cards=count)), **fields)
 
 
 def deliver(args):
@@ -214,23 +225,18 @@ def deliver(args):
             save(path, row)
     except (OSError, ValueError, RuntimeError) as exc:
         return dict(status="handoff_pending", reason=str(exc),
-                    studio=signal("验收通过 · 待交接", str(exc))), 3
+                    studio=signal("验收通过 · 待交接", "检查平台未就绪")), 3
     url = row["preview_url"]
     if purpose:
-        return dict(status="ready_for_confirmation", preview_url=url, handoff=str(path),
-                    reviewed_cards=count, purpose=purpose, write_authorization="not_checked",
-                    final_message=f"写前视觉验收 {count}/{count} · [打开检查平台]({url}) · 待确认上传/导入，真实客户端未验"), 0
-    label = "全量视觉验收"
+        return preview_ready("prewrite", count, url, health_digest(row), f"写前视觉验收 {count}/{count}",
+                             handoff=str(path), purpose=purpose, write_authorization="not_checked"), 0
+    label = f"全量视觉验收 {count}/{count}"
     if args.route == "api":
         record = gate.read(folder / "delivery.json")
         if "readback_receipt" in record:
             label = f"写前视觉验收 {count}/{count} · 写后视觉复审 {record['postwrite_visual_cards']} 张 · 独立回读一致"
-    return dict(status="batch_complete" if args.route == "api" else "complete",
-                preview_url=url, handoff=str(path), reviewed_cards=count,
-                scope="batch" if args.route == "api" else "task",
-                studio=signal("批次完成" if args.route == "api" else "任务完成",
-                              f"{count} 张已验收 · 检查平台已就绪"),
-                final_message=f"{'本批' if args.route == 'api' else ''}{label} {count}/{count} · [打开检查平台]({url}) · 真实客户端未验"), 0
+    scope = "batch" if args.route == "api" else "task"
+    return preview_ready(scope, count, url, health_digest(row), label, handoff=str(path)), 0
 
 
 def input_fingerprints(files):

@@ -9,6 +9,8 @@ import re
 import subprocess
 import sys
 
+BUNDLED = Path(__file__).resolve().parent / "markji-preview" / "markji-preview.cjs"
+
 
 if __name__ == "__main__":
     # review_ledger imports this module too; keep a single exception type.
@@ -129,7 +131,8 @@ def client_scope(report):
     return checks, images
 
 
-def evidence_queue(report_path, txt, plan, required_width=None, *, include_client_scope=False):
+def evidence_queue(report_path, txt, plan, required_width=None, *, include_client_scope=False,
+                   recover_incomplete=False):
     report, report_sha = load(report_path)
     need(report.get("inputSha256") == digest(txt), "TXT 已变更，旧截图不能用于交付", 2)
     need(report.get("cardRenderer") == "official-web-editor", "不是官网卡面组件的截图；请重新取证")
@@ -147,14 +150,19 @@ def evidence_queue(report_path, txt, plan, required_width=None, *, include_clien
          "官网解析器、卡面组件或样式的版本证据缺失")
     gate = report.get("gate", {})
     need(gate.get("verdict") != "block", "本地自动预检发现错误；先修复并重截", 2)
-    need(gate.get("verdict") == "pass" and gate.get("inputChanged") is False
+    # Recovery extracts candidates only. Verification never opts into this branch.
+    verdict = "unverified" if recover_incomplete else "pass"
+    need(gate.get("verdict") == verdict and gate.get("inputChanged") is False
          and gate.get("countAndAnswerLinesMatch") is True and report.get("findings") == [],
          "本地自动预检未通过或含未验项")
+    if recover_incomplete:
+        need(gate.get("blocking") == [] and gate.get("unverified") == []
+             and gate.get("lint", {}).get("errors") == [], "存在非截图故障，不能断点补图")
     shots = report.get("screenshots", {})
     card_width = shots.get("cardWidth")
     need(card_width is None or (type(card_width) is int and 320 <= card_width <= 900), "取证报告的卡面宽度无效")
     need(required_width is None or card_width == required_width, "不是指定卡面宽度的截图，请重新取证")
-    need(shots.get("scope") == "all_cards" and shots.get("allCardsCaptured") is True
+    need(shots.get("scope") == "all_cards" and shots.get("allCardsCaptured") is (not recover_incomplete)
          and shots.get("inputChanged") is False, "只接受覆盖整份 TXT 的 --gate --all 报告")
     cards = entries(plan)
     client_checks, local_images = client_scope(report)
@@ -179,6 +187,9 @@ def evidence_queue(report_path, txt, plan, required_width=None, *, include_clien
         need(src_start > last, f"第 {number} 张：原文范围交叠或乱序")
         last = src_end
         parts = record.get("segments")
+        if recover_incomplete and record.get("card") == number and record.get("complete") is False:
+            queue.append(None)
+            continue
         need(record.get("card") == number and record.get("complete") is True
              and not record.get("error") and isinstance(parts, list) and parts, f"第 {number} 张缺截图或截图不完整")
         top, bottom = parts[0].get("top"), parts[0].get("bottom")
@@ -288,9 +299,8 @@ def verify_feedback(path, review):
 
 def locate(renderer):
     value = renderer or os.environ.get("MARKJI_PREVIEW_CLI")
-    bundled = Path(__file__).resolve().parent / "markji-preview" / "markji-preview.cjs"
-    if not value and bundled.is_file():
-        return bundled
+    if not value and BUNDLED.is_file():
+        return BUNDLED
     if not value:
         local = os.environ.get("LOCALAPPDATA")
         config = ((Path(local) / "MemoCardest") if local else (Path.home() / ".config" / "memo-cardest")) / "markji-preview-cli.txt"
@@ -326,9 +336,31 @@ def main(args):
         return dict(status="plan_ready", plan_sha256=plan_sha, cards=len(plan["cards"])), 0
     txt = args.txt.read_bytes()
     txt_sha = digest(txt)
+    import review_ledger as ledger
+    legacy = getattr(args, "legacy_readback", False) or (
+        args.plan.parent.name.endswith(".g4") and "review_policy_sha256" not in plan
+        and (args.plan.parent / "binding.json").is_file()
+        and "review_policy_sha256" not in load(args.plan.parent / "binding.json")[0])
+    phase = "readback_exceptions" if plan.get("diagnostic_only") else getattr(args, "review_phase", "prewrite")
     if args.command == "capture":
         cli = locate(args.renderer)
         cmd = ["node", str(cli), str(args.txt.resolve()), str(args.output.resolve()), "--gate", "--all", "--official-card"]
+        candidates = None
+        refresh = set(getattr(args, "recapture", None) or [])
+        need(all(1 <= n <= len(plan["cards"]) for n in refresh), "指定重截卡号超出清单范围", 2)
+        if (cli == BUNDLED and not legacy and phase == "prewrite"
+                and not getattr(args, "recapture_all", False)):
+            from capture_reuse import select
+            candidates = select(args, plan, txt, refresh)
+            if candidates:
+                cmd.append("--reuse-stdin")
+        elif getattr(args, "resume_report", None):
+            raise GateError("只允许内置渲染器在同一写前阶段补图")
+        if candidates:
+            count = sum(bool(card) for card in candidates["cards"])
+            label = {"api_preview": "本地预览", "incomplete_report": "中断报告", "same_task": "同任务存档"}
+            print(f"取证来源：{label[candidates['source']]}，可核对 {count}/{len(plan['cards'])} 张旧图；"
+                  "最终重截数以 capture_stats 为准。", file=sys.stderr)
         if args.offline:
             cmd.append("--offline")
         if args.width is not None:
@@ -342,11 +374,13 @@ def main(args):
         progress_file = getattr(args, "visual_progress_file", None)
         if progress_file is not None:
             env["MEMO_VISUAL_CAPTURE_COUNT"] = str(progress_file)
-        done = subprocess.run(cmd, env=env,
+        done = subprocess.run(cmd, env=env, input=json.dumps(candidates) if candidates else None,
                               capture_output=True, encoding="utf-8", errors="replace", timeout=3600)
         if not done.stdout.strip():
             raise GateError("截图 CLI 无报告：" + done.stderr.strip())
         summary = json.loads(done.stdout)
+        if candidates and "captureStats" in summary:
+            summary["captureStats"].update(source=candidates["source"], source_report=candidates["report"])
         args.report = Path(summary["report"])
         if summary.get("origin") == "fallback-snapshot":
             return dict(status="unverified", report=str(args.report),
@@ -356,27 +390,25 @@ def main(args):
             need(digest(args.txt.read_bytes()) == txt_sha, "TXT 已变更，不能按旧报告的位置修稿", 2)
             return dict(status="block" if done.returncode == 2 else "unverified",
                         report=str(args.report), automated=summary.get("verdict"), txt_sha256=txt_sha,
+                        capture_stats=summary.get("captureStats"),
                         **capture_triage(failed_report, txt_sha)), 2 if done.returncode == 2 else 3
     report = args.report.resolve()
     try:
         queue, report_sha, paste, paste_sha, scope = evidence_queue(
             report, args.txt.read_bytes(), plan, args.width, include_client_scope=True)
         need(digest(args.txt.read_bytes()) == txt_sha, "TXT 在验收过程中被修改", 2)
+        need(getattr(args, "visual_plan_override", None) or digest(args.plan.read_bytes()) == plan_sha,
+             "验收期间计划已变化")
         result = dict(report=str(report), txt_sha256=txt_sha, plan_sha256=plan_sha, report_sha256=report_sha,
                       web_paste=str(paste), web_paste_sha256=paste_sha, client_preview="not_checked")
         if scope:
             result["client_checks_not_checked"] = dict(Counter(c["kind"] for c in scope))
-        import review_ledger as ledger
-        legacy = getattr(args, "legacy_readback", False) or (
-            args.plan.parent.name.endswith(".g4") and "review_policy_sha256" not in plan
-            and (args.plan.parent / "binding.json").is_file()
-            and "review_policy_sha256" not in load(args.plan.parent / "binding.json")[0])
+        if args.command == "capture" and "captureStats" in summary:
+            result["capture_stats"] = summary["captureStats"]
         if not legacy:
-            phase = getattr(args, "review_phase", "prewrite")
             if plan.get("diagnostic_only"):
                 need(digest(args.plan.with_name("comparison.json").read_bytes()) == plan["readback_sha256"],
                      "异常回读比较结果已变化，不能复用")
-                phase = "readback_exceptions"
             root, binding = ledger.context(args.plan, plan, txt, report, queue, phase)
             binding.update(txt_sha256=txt_sha, plan_sha256=plan_sha, report_sha256=report_sha,
                            web_paste_sha256=paste_sha, **getattr(args, "extra_binding", {}))
@@ -425,6 +457,10 @@ def cli():
     capture.add_argument("--offline", action="store_true")
     capture.add_argument("--media-manifest", type=Path)
     capture.add_argument("--jobs", type=int, choices=range(1, 5))
+    refresh = capture.add_mutually_exclusive_group()
+    refresh.add_argument("--recapture", type=int, action="append", metavar="N", help="指定卡号重截，可重复")
+    refresh.add_argument("--recapture-all", action="store_true", help="本轮禁用截图复用")
+    refresh.add_argument("--resume-report", type=Path, help="从同稿超时报告中恢复完整卡，补截缺失卡")
     verify.add_argument("--report", type=Path, required=True)
     verify.add_argument("--review", type=Path)
     try:
@@ -433,6 +469,10 @@ def cli():
     except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.TimeoutExpired) as exc:
         code = exc.code if isinstance(exc, GateError) else 3
         result = dict(status="block" if code == 2 else "unverified", reason=str(exc))
+    if result.get("status") in {"awaiting_visual_review", "pass"}:
+        action = ("AI 继续逐卡实看并 verify，不等用户验收，不交成品。" if code else
+                  "继续按用途执行 deliver.py，把 final_message 发到聊天。仅通过 verify 不能交付或上传。")
+        result = {"next_action": action, **result}
     print(json.dumps(result, ensure_ascii=True))
     return code
 

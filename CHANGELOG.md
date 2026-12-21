@@ -2,6 +2,17 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v4.0.27 — 2026-12-21
+
+影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, references/review-v2.md, references/creator-preview.md, references/txt-visual-gate.md, scripts/capture_reuse.py, scripts/review_ledger.py, scripts/deliver.py, scripts/task_delivery.py, scripts/api_batch*.py, scripts/check_*.py, scripts/markji-preview/markji-preview.cjs, tests, version.json)
+
+### 变更
+
+- G4 修稿复用：修稿前归档已看卡，修后 capture 自动只重截变化或缺图卡，只实看 queue 中变化/缺有效观察的卡；整稿哈希变化本身不要求全量重截。
+- 新增 capture_reuse.py 与审核账本/回归测试，复用旧观察必须有有效哈希与证据。
+- 成品交接防漏交：preview_ready 只表示平台启动，用户可见回复必须含 final_message 的可点击链接；缺少就补发，不以直传脚本绕过。
+- API 任务范围改为单批平台就绪，最终走任务级交付；写后最终回复附回读核对后的链接。
+- API/TXT 视觉门禁、交付与预览渲染器同步上述边界，不改变未验项不得冒充通过的规则。
 ## v4.0.24 — 2026-12-18
 
 影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, references/pure-copy.md, references/change-journal.md, references/content-acceptance.md, references/merge-decks.md, scripts/copy_batch.py, scripts/change_journal.py, scripts/upload_task.py, scripts/upload_example.py, scripts/test_copy_batch.py, tests, version.json)

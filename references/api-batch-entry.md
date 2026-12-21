@@ -10,7 +10,11 @@
 python -B scripts/api_batch.py next --batch "<批次目录>"
 ```
 
-每完成一步重跑。只核查本地证据和本机检查平台，不请求墨墨 API、不截图、不签收、不清停写标记。JSON 的 `stage`／`missing` 说明当前缺什么，`next.action` 指向一个动作；存在 `next.argv` 时可按参数数组执行。全量回执有效后还有 `handoff`；`status:batch_complete`／`stage:delivered` 只表示本批已交接。任务整体继续走 [任务级交付](creator-preview.md#api-任务级交付)；退出码 2 表示证据冲突或需人工处理。
+每完成一步重跑。只核查本地证据和本机检查平台，不请求墨墨 API、不截图、不签收、不清停写标记。JSON 的 `stage`／`missing` 说明当前缺什么，`next.action` 指向一个动作；存在 `next.argv` 时可按参数数组执行。写前检查聊天中已发 `required_message` 的链接，漏发先补。全量回执有效后还有 `handoff`；`stage:preview_ready` 只说明本批平台就绪。任务整体继续走 [任务级交付](creator-preview.md#api-任务级交付)；退出码 2 表示证据冲突或需人工处理。
+
+预览换正式图片 ID 时看[预览转 API 与同稿补图](review-v2.md#断点续审)。`prewrite_resume` 返回缺图卡号与补图命令；保留旧报告，下一次 `next` 加 `--prewrite-report <新报告>`。不因总卡数、缺图或缺观察再次全量截图；看图只处理 `review_queue`。报告截图阶段用 `capture_stats.rendered`、`reused`、`rendered_cards`；回执阶段另报待审数，不能混为一谈。
+
+同批存在 `created-receipts.json` 且有键仍标为待创建时，入口返回 `reconcile_external_creates`。必须先独立 GET 并按 ID、章节、正文核对，保留每章证据，不重发、不补造写前记录。截图中断或门禁失败不得改走直接写入脚本。
 
 - 批次目录用 `visual-plan.json`、`frozen.json`、`journal.json`；门禁维护 `journal.json.g4/`。原始来源保留，Word 转成 PDF 或 OCR 后也不能替换来源类型。先按[试卡门禁](api-pilot-gate.md)对清楚章节、图表选择、题答及原始来源。
 - 任何含 `update` 的批次先走[内容验收](content-acceptance.md)。`content_review` 阻断阶段只提供取验收绑定值的命令，不表示可写。旧写前绑定没有内容回执时，不准续写；保留历史，只读盘点。

@@ -16,7 +16,7 @@ python -B scripts/deliver.py api-prewrite --journal <journal.json> --report <报
 - API 由 `api_batch.py next` 读取全批待写稿（从 journal 真实定稿按目标章节和顺序投影），引导取证、看图、交接；第一笔试卡也要等链接交出和实际写入授权。写入路径核查当前批次绑定和活平台；旧写入记录允许只读核对，不能拿写后回执替代写前回执。
 - APKG / 新 API 媒体：真实引用生成前，用本地素材做全批预览，核对媒体与最终卡片的归属、位置和原始内容。用 `deliver.py txt ... --purpose apkg --bind-input <模板> --bind-input <APKG>`（多个包按上传顺序各传一次），或 `--purpose api-media --bind-input <待上传媒体>`（逐个按固定顺序绑定）。先给链接、确认资产范围再上传。该预览不是可导入成品；拿到实际标签/ID 后，重新验收最终正文、交新链接，再确认正式导入。Memo-TXT 上传走 [适用脚本](txt-workflow.md#官网媒体中转不使用-openapi)；自定义 API 媒体上传在发请求前调用 `deliver.require_asset_upload(receipt, projection, files)` 并独立核对授权。
 
-在回复里给实际的 `preview_url` 或 `final_message`。只有要继续实际上传或写入时才等用户授权，不问是否看过卡面。用户只要求预览或本地成品时，交到该范围就结束，不发起写入确认。CLI 不能替 Agent 给用户发链接，也不能代替授权；回执只证明当前平台和稿件匹配。
+**第一行先发 `final_message` 中的可点击链接**，再附文件或询问尚缺的实际授权。已获目标、范围、操作明确的同批授权则发链接后继续，不等用户签收。只要本地成品就到此结束，不问导入。`preview_ready` / `chat_delivery:pending` 只证明平台与稿件匹配。查当前会话的公开回复，漏发立即补；平台过期用原证据重启，不重写卡。不得把附件、命令输出、面板就绪、用户说“写入”当作已经发过链接。
 
 ## 交付收尾（TXT 只交文件／API 写后全量验收）
 
@@ -25,7 +25,7 @@ python -B scripts/deliver.py api --journal <journal.json>
 python -B scripts/deliver.py txt <最终TXT> --plan <清单> --report <报告> --review <逐卡回执>
 ```
 
-带图时传验收用的 `--media-manifest`，TXT 使用与 `verify` 一致的 `--width`。API 批次按 `api_batch.py next` 的 `handoff` 命令执行；旧回执没有最终稿绑定时用原证据重跑 G4 `verify`，不重写卡。API 最后预览的是已写入后独立回读的正文，不沿用写前链接。
+带图时传验收用的 `--media-manifest`，TXT 使用与 `verify` 一致的 `--width`。API 批次按 `api_batch.py next` 的 `handoff` 命令执行；旧回执没有最终稿绑定时用原证据重跑 G4 `verify`，不重写卡。API 写后必须核对独立回读正文；同稿经核验可复用原地址，但最终回复必须再给一次当前链接。
 
 把 `final_message` 带入交付回复，并附应交付的文件。CLI 会验证预载正文及图片哈希、在本地保存交接回执；它不能代发聊天消息。平台没就绪只报 `handoff_pending`，按日志排查后重跑本命令；不重写卡、不跳过验收、不猜链接。Memo Studio 的通知不是实际手机客户端验收。图片未验不是已证实的卡片错误，也不是图片验收通过。
 
@@ -38,4 +38,6 @@ python -B scripts/deliver.py freeze-task --plan <任务计划.json> --out <任�
 python -B scripts/deliver.py task --scope <任务范围.json> --journal <批次A/journal.json> --journal <批次B/journal.json>
 ```
 
-单个 journal 同样可以用任务命令。各批先完成原 G4 和 `deliver.py api`，只显示「批次完成」；任务命令核对范围、目标牌组、卡 ID 去重和每批有效回执及链接。缺任何键、证据过期或平台不可达，均不能报任务完成。全齐时输出一个本机检查平台总入口（多批按批次跳转），把 `final_message` 放进最终回复；只有该步骤才向 Memo Studio 报 API「任务完成」。没有原 journal 的历史卡只能只读补验，不能伪造回执、重写卡或把它们计成受门禁保护的交付。
+单个 journal 同样可以用任务命令。各批先完成原 G4 和 `deliver.py api`，只表示本批平台就绪；任务命令核对范围、目标牌组、卡 ID 去重和每批有效回执及链接。缺任何键、证据过期或平台不可达，均不能报任务完成。全齐时输出一个本机检查平台总入口（多批按批次跳转），把 `final_message` 放进最终回复。没有原 journal 的历史卡只能只读补验，不能伪造回执、重写卡或把它们计成受门禁保护的交付。
+
+Memo Studio 0.1.37 起可在当前任务面板直接打开已核验的本机入口。`studio:registered` 仅指已登记；面板在当前轮次核对助手是否发出最终链接。面板不可用时仍须交链接。不得要求用户打开页面、截图或回复作为送达证明。

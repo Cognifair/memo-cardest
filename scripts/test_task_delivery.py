@@ -39,7 +39,8 @@ class TaskDeliveryTests(TestCase):
     def test_missing_batch_is_not_task_complete(self):
         batch = self.batch("A", "a")
         with patch("task_delivery.gate.delivery_current", return_value=True), \
-                patch("deliver.current", return_value={"preview_url": "http://127.0.0.1:12345/"}), \
+                patch("deliver.current", return_value=dict(preview_url="http://127.0.0.1:12345/",
+                    token="test", txt_sha256="a", painted_media="b")), \
                 patch("deliver.signal") as signal, patch("deliver.launch") as launch:
             result, code = self.run_task(batch)
             self.assertEqual((code, result["status"], result["missing_keys"]), (3, "task_pending", ["b"]))
@@ -65,7 +66,8 @@ class TaskDeliveryTests(TestCase):
 
         def current(path, *args):
             if path.name == "handoff.json":
-                return {"preview_url": url_a if path.parent == gate_dir(a) else url_b}
+                return dict(preview_url=url_a if path.parent == gate_dir(a) else url_b,
+                            token="test", txt_sha256="a", painted_media="b")
             return real_current(path, *args)
 
         def start(*args, **kwargs):
@@ -82,7 +84,9 @@ class TaskDeliveryTests(TestCase):
                 patch("deliver.subprocess.Popen", side_effect=start):
             result, code = self.run_task(b, a)
             self.assertEqual((code, result["scope"], result["reviewed_cards"]), (0, "task", 2))
-            self.assertEqual(signal.call_args.args[0], "任务完成")
+            self.assertEqual((result["status"], result["chat_delivery"]), ("preview_ready", "pending"))
+            self.assertEqual(signal.call_args.args[2]["url"], result["preview_url"])
+            self.assertIn(result["preview_url"], result["final_message"])
             with urlopen(result["preview_url"], timeout=3) as response:
                 html = response.read().decode()
             self.assertLess(html.index(url_a), html.index(url_b))
