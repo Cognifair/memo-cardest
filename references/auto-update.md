@@ -1,65 +1,62 @@
-# 自动更新安装（可选）
+# 后台定时同步（可选）
 
-S0 的「② 以后自动帮我同步」会在用户确认后安装一个**用户级后台任务**。它只是更新器，不是常驻服务。
+[开工同步 S0](series-sync.md) 的第二项会保存 `auto` 并在正式任务开始时检查、按条件更新技能。**不需要安装定时任务**。用户只选了第二项或说“以后自动帮我同步”，按 S0 继续即可。
 
-只在用户选择②并准备安装、明确要求卸载或排查后台任务时读取本文件。记录 `sync_mode=auto` 不等于安装成功；已有偏好不触发重新安装。安装以命令退出码及实际结果报告，失败不能声称已安装。
+希望不开客户端时也更新，才另行安装用户级后台任务。它每 6 小时运行一次，完成后退出。macOS 还会在加载时运行，安装脚本会立即启动一次。已注册不代表已更新。
 
-`auto` 模式下 S0 只调用 `check_updates.py check --include-host --manual`：比较版本与 host HEAD，不改技能文件（仍可能写状态 `last_checks`）；实际更新由后台任务执行。只有 `once` 或用户手动执行时，S0 才调用会 fetch/merge 的 `sync`。这里不实现 `plan/apply` 的文件级事务。
+## 先查现状
 
-## 行为
+在已核实的 MC4 目录运行 `python -B scripts/check_updates.py status`，读 `state.sync_mode`，再按下方对应平台查询系统任务。只查询或排查时不改设置。
 
-- Windows：任务计划程序 `MemoCardestSync`，每 6 小时一次；
-- macOS：LaunchAgent `com.cognifair.memocardest.sync`，每 6 小时一次 + 登录时；
-- 不检测 Agent 进程，任何客户端都可以共用；
-- 依次同步四个已安装根目录：
-  - `~/.agents/skills`
-  - `~/.codex/skills`
-  - `~/.claude/skills`
-  - `~/.workbuddy/skills`
-- 只更新存在的 `memo-cardest` 工作副本；不存在就跳过；
-- 更新后当前会话仍加载旧版，需要重启/新会话。
-
-## 安装前提
-
-- 当前客户端必须有**完全权限**，否则写不了 `%LOCALAPPDATA%` / `~/Library`，也注册不了任务；
-- 没有完全权限时，S0 必须明确说“自动更新未安装”，不能假装成功；
-- 不需要管理员权限（用户级任务）。
+- **明确要求安装**：确认用户要持续同步，沿用已有 `auto`。未设置或已关闭时，说明长期同步也会在开工时生效；按用户明确的选择运行 `python -B scripts/check_updates.py sync-consent auto`。`once` 只用于一次开工同步，不能用于后台更新。不要把查询、关闭或仅选择 S0 第二项当作安装请求。
+- **已注册**：核对任务名称、运行脚本及周期；匹配则复用。安装器会替换同名任务，来源不符时先核实，不覆盖。安装需要写入用户目录及注册系统任务的权限。缺权限、脚本失败或查询不到时如实报告，不把保存偏好当作安装成功。
+- **明确要求卸载**：只移除对应的系统任务，复查已注销。保留开工偏好，除非用户同时要求关闭。将偏好改为 `off` 也不会移除系统任务。
+- **验收**：安装或卸载后重新执行查询，区分“查无任务”和“查询失败”。核对命令退出码与系统记录。用户问实际更新结果时，再查日志里的各根目录执行结果。
 
 ## Windows
+
+查询 `MemoCardestSync`，查看执行路径和每 6 小时的重复间隔：
+
+```powershell
+schtasks /query /tn MemoCardestSync /fo LIST /v
+```
+
+安装（仅明确要求时）：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\install_sync_task.ps1
 ```
 
-- 脚本复制到 `%LOCALAPPDATA%\MemoCardest\sync-if-agent.ps1`；
-- 注册 `MemoCardestSync`，每 6 小时运行；
-- 日志：`%LOCALAPPDATA%\MemoCardest\sync.log`
-- 卸载：
+卸载（仅明确要求时）：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\uninstall_sync_task.ps1
 ```
 
+运行脚本：`%LOCALAPPDATA%\MemoCardest\sync-if-agent.ps1`。日志：`%LOCALAPPDATA%\MemoCardest\sync.log`。
+
 ## macOS
+
+查询 LaunchAgent，核对加载状态、脚本及 `21600` 秒的间隔：
+
+```sh
+launchctl print "gui/$(id -u)/com.cognifair.memocardest.sync"
+```
+
+安装（仅明确要求时）：
 
 ```sh
 sh scripts/macos/install_sync_agent.sh
 ```
 
-- 脚本复制到 `~/Library/Application Support/MemoCardest/sync-if-agent.sh`；
-- 注册 `~/Library/LaunchAgents/com.cognifair.memocardest.sync.plist`；
-- 每 6 小时 + 登录时运行；
-- 日志：`~/Library/Logs/MemoCardest/sync.log`
-- 卸载：
+卸载（仅明确要求时）：
 
 ```sh
 sh scripts/macos/uninstall_sync_agent.sh
 ```
 
-## 限制
+任务文件：`~/Library/LaunchAgents/com.cognifair.memocardest.sync.plist`。运行脚本：`~/Library/Application Support/MemoCardest/sync-if-agent.sh`。日志：`~/Library/Logs/MemoCardest/sync.log`。
 
-- 任务到点会启动，即使 Agent 没开；这是为了适配任意客户端；
-- 任务本身不常驻，跑完退出；空闲时不占内存；
-- 如果客户端在更新过程中打开，当前会话不会自动重载新版本；
-- 任务只处理公开 `memo-*` 技能，不处理 `Maimemo*` 保密技能；
-- 没有 token、没有 API key；更新内容只来自各仓库自己的 GitHub origin。
+## 范围
+
+后台脚本依次检查 `~/.agents/skills`、`~/.codex/skills`、`~/.claude/skills`、`~/.workbuddy/skills`。缺少 MC4 更新器的根目录跳过；其余用各自的 `check_updates.py --root <根目录> sync` 检查主技能和已安装的系列支链。它不代替 S0 的 `sync --series`，也不沿用 S0 的任务缓存。更新后重开会话加载新版。

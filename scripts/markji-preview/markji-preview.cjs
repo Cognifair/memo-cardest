@@ -1167,11 +1167,8 @@ async function main(){
  const mediaFor=mediaFile?await loadLocalMedia(mediaFile):null;
  let lint;
  if(gate){
-  const candidates=[path.resolve(__dirname,'../../..','memo-txt','scripts','lint_txt.py'),
-   ...['.agents','.codex','.workbuddy'].map(root=>path.join(os.homedir(),root,'skills','memo-txt','scripts','lint_txt.py'))];
-  let script=process.env.MARKJI_TXT_LINTER;
-  for(const candidate of candidates)if(!script&&await fs.stat(candidate).then(x=>x.isFile(),()=>false))script=candidate;
-  if(!script)throw Error('未找到 Memo-TXT 的 lint_txt.py；请安装 Memo-TXT 或设置 MARKJI_TXT_LINTER');
+  const script=process.env.MARKJI_TXT_LINTER||path.resolve(__dirname,'..','txt','lint_txt.py');
+  if(!await fs.stat(script).then(x=>x.isFile(),()=>false))throw Error('缺少 MC4 内置 TXT 校验器；请修复安装');
   const frozen=path.join(job,'input.txt');await fs.writeFile(frozen,bytes);
   const member=process.env.MARKJI_MEMBER||'free';
   if(!['free','pro'].includes(member))throw Error('MARKJI_MEMBER 必须为 free 或 pro');

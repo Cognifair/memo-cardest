@@ -4,10 +4,10 @@
 
 待写正文定稿后、首笔试卡写入前，按 [检查平台交接](creator-preview.md#写前交接) 把预载全批的链接交给制作者，等实际写入确认。
 
-适用于同一牌组、同一原始 journal 的 API v3 批量创建／修改正文。新开批次或接手其他 Agent 时先查：
+适用于同一牌组、同一原始 journal 的 API v3 批量创建／修改正文。正式开工或接手时先按[统一入口](batch-next.md)带 `--startup` 核对 S0。新批次将 `delivery: openapi` 与实际选择记入同一份 `delivery-route.json`；旧批次直接沿用原冻结文件和台账，缺路线记录时先核对原确认，不补造。每步只读检查：
 
 ```text
-python -B scripts/api_batch.py next --batch "<批次目录>"
+python -B scripts/mc4.py next --batch "<批次目录>"
 ```
 
 每完成一步重跑。只核查本地证据和本机检查平台，不请求墨墨 API、不截图、不签收、不清停写标记。JSON 的 `stage`／`missing` 说明当前缺什么，`next.action` 指向一个动作；存在 `next.argv` 时可按参数数组执行。写前检查聊天中已发 `required_message` 的链接，漏发先补。全量回执有效后还有 `handoff`；`stage:preview_ready` 只说明本批平台就绪。任务整体继续走 [任务级交付](creator-preview.md#api-任务级交付)；退出码 2 表示证据冲突或需人工处理。

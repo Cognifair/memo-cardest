@@ -21,7 +21,7 @@ scope = copy_batch.freeze(
     fetch_source=adapter.fetch_source, preserve_order=True)
 ```
 
-3. 运行 `python -B scripts/api_batch.py next --batch <批次目录>`。核对 journal 的源清单与 copy-scope.json（含有序清单指纹、目标及数量）。只有用户已明确授权该范围写入（含试卡）才登记；范围变化重新确认。保持原有上传脚本检查、进度注册、牌组锁和停写规则。
+3. 运行 `python -B scripts/mc4.py next --batch <批次目录>`。核对 journal 的源清单与 copy-scope.json（含有序清单指纹、目标及数量）。只有用户已明确授权该范围写入（含试卡）才登记；范围变化重新确认。保持原有上传脚本检查、进度注册、牌组锁和停写规则。
 
 ```python
 copy_batch.approve(path, confirmed_scope, write_authorized=user_authorized,

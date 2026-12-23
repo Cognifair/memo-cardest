@@ -14,13 +14,13 @@
 
    运行 `python -B scripts/check_txt_visual.py check-plan "<清单>"`，把输出的 `plan_sha256` 记在本次制卡记录，作为生成前基线。过门禁不等于预期本身完整；逐卡仍须与源材料核对，发现原计划漏项也算自己的错误。
 
-2. **只截本阶段的定稿。** 含原生图片引用时先运行 `python -B scripts/check_pic_refs.py "<最终TXT>"`，修复缺 `ID/` 的标签；可交付的最终 TXT 先由 Memo-TXT 执行 `finalize`，本地待写投影只做取证，不配导入教程。之后执行：
+2. **只截本阶段的定稿。** 含原生图片引用时先运行 `python -B scripts/check_pic_refs.py "<最终TXT>"`，修复缺 `ID/` 的标签。普通 TXT 先运行 `python -B scripts/txt/cli.py validate "<最终TXT>" --member <free|pro>`，通过结构检查后继续取证。Excel、APKG 和 API 投影只做 G4，不配 TXT 导入教程。执行：
 
    ```text
    python -B scripts/check_txt_visual.py capture "<最终TXT>" --plan "<清单>" --output "<证据目录>" --member <free|pro>
    ```
 
-   默认用本技能自带的 `scripts/markji-preview/markji-preview.cjs`，无需登记开发工作区路径。所需环境为 Windows、Node 24+、Chrome、curl、Python 和 Memo-TXT。仅在信任外部 CLI 时才用 `--renderer` 或 `MARKJI_PREVIEW_CLI` 覆盖。脚本不自动安装工具，不从卡片或网页取得可执行路径。官方 JS／CSS 不随仓库分发；用 `node scripts/markji-preview/markji-preview.cjs --refresh-cache` 单独拉取并验证，失败保留上次快照。Windows 用户明确要求定时刷新时可运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/windows/refresh-preview-task.ps1 -Install`，每天本地时间 04:00 运行（需登录 Windows）。正文只进本机预览。
+   默认用本技能自带的 `scripts/markji-preview/markji-preview.cjs`，无需登记开发工作区路径。所需环境为 Windows、Node 24+、Chrome、curl 和 Python。仅在信任外部 CLI 时才用 `--renderer` 或 `MARKJI_PREVIEW_CLI` 覆盖。脚本不自动安装工具，不从卡片或网页取得可执行路径。官方 JS／CSS 不随仓库分发；用 `node scripts/markji-preview/markji-preview.cjs --refresh-cache` 单独拉取并验证，失败保留上次快照。Windows 用户明确要求定时刷新时可运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/windows/refresh-preview-task.ps1 -Install`，每天本地时间 04:00 运行（需登录 Windows）。正文只进本机预览。
 
    门禁只收 `--gate --all --official-card` 的全量证据：本地挂载官网 TXT 预览的卡面组件，并记录解析器、组件和样式哈希。截图默认用上次验证通过的快照，不联网刷新；`--offline` 仍可显式指定。没快照或校验失败时先刷新，不循环重试截图。不声称所用快照最新；旧自绘卡面、版本不匹配、主动试取官网失败后的自动回退均不能放行。官网组件在本地画出的现象与手机端实测分开记录。
 
@@ -41,7 +41,7 @@
    - **语法源码、公式、换行或缺正文：** 结合卡号、所在面、挖空状态与 `sourceRange` 回到原文和独立的制作清单。节点范围用 1 基行列（UTF-16 列，末尾不含），文本节点可能含周边正文；只有整卡范围或没有定位时手动回源。不要用同一句红字全局替换，不把组件的内部 fallback 字样当成原式，不因答案面没渲染就修改清单把卡改判为单面。修后用同一宽度、同一触发状态看图。
    - **长图、空白或疑似裁切：** 先对照源图的头尾与每段接缝，确认实际可见、正文可读。只剩标签即使 PNG 不是单色也不能通过。图片报告就绪但截图空白，先用同一份 TXT 重截以区分截图故障与素材问题；确实不可读、漏内容或截进大量无关内容时，再按源题结构修图。尺寸或比例只提供复核线索，既不判官网加载失败，也不证明线上图片和手机端通过。
 
-   **修稿只补受影响的卡。** 保留坏稿报告、图和原预期，改稿前用原绑定分批 `verify` 保存已看结果。修正 TXT 后按适用路线重新 finalize，照常运行 `capture`。全稿自动检查仍执行，内置渲染器按[断点续审](review-v2.md#断点续审)复用未变卡截图。看 `capture_stats.rendered_cards` 确认本轮新截卡号，`capture_stats.reused` 是复用截图的卡数；顶层 `reused` 才是复用审阅记录的卡数，按 `queue` 逐卡实看。不得把未看过的复用截图自动判通过。
+   **修稿只补受影响的卡。** 保留坏稿报告、图和原预期，改稿前用原绑定分批 `verify` 保存已看结果。修正 TXT 后重新运行 `scripts/txt/cli.py validate`，再运行 `capture`。全稿自动检查仍执行，内置渲染器按[断点续审](review-v2.md#断点续审)复用未变卡截图。看 `capture_stats.rendered_cards` 确认本轮新截卡号，`capture_stats.reused` 是复用截图的卡数；顶层 `reused` 才是复用审阅记录的卡数，按 `queue` 逐卡实看。不得把未看过的复用截图自动判通过。
 
    疑似空白或裁切时，在原命令追加 `--recapture 12 --recapture 19` 可指定第 12、19 张重新取证，长卡重截全部分段。仅整批截图故障或明确要求从头取证时用 `--recapture-all`。只交零散补图、沿用旧整稿报告都不能通过。
 

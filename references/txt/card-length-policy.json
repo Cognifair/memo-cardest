@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "revision": "2026-11-03",
+  "counting": "utf-16-le-code-units",
+  "tiers": {
+    "pro": {"platform": 5000, "hard": 4500, "soft": 4000},
+    "free": {"platform": 2000, "hard": 1800, "soft": 1600}
+  }
+}

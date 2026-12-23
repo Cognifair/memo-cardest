@@ -47,16 +47,6 @@
       "version_url": "https://raw.githubusercontent.com/Cognifair/memo-canvas/main/version.json"
     },
     {
-      "id": "memo-txt",
-      "name": "墨记文档导入 Memo-TXT",
-      "capability": "TXT 容器格式、分卡校验与图片回填",
-      "install_source": "github_public_repository",
-      "repository_url": "https://github.com/Cognifair/memo-txt",
-      "repository_branch": "main",
-      "marketplace_listing": null,
-      "version_url": "https://raw.githubusercontent.com/Cognifair/memo-txt/main/version.json"
-    },
-    {
       "id": "memo-ankigo",
       "name": "迁墨 Memo-AnkiGo",
       "capability": "Anki 图片挖空转墨墨原生遮罩",
@@ -90,7 +80,7 @@
   "series_self": {
     "id": "memo-cardest",
     "name": "墨卡大师 Memo-Cardest",
-    "capability": "核心制卡：知识拆解、题型、正文语法与牌组操作",
+    "capability": "核心制卡：知识拆解、题型与语法、TXT 容器和官网导入、牌组操作",
     "install_source": "github_public_repository",
     "repository_url": "https://github.com/Cognifair/memo-cardest",
     "repository_branch": "main",

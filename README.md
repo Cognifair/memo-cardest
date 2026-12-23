@@ -1,4 +1,4 @@
-# 墨卡大师 Memo-Cardest v4.0.27
+# 墨卡大师 Memo-Cardest v4.0.32
 
 **原样复制到新章节**：保留原卡，无需重复截图看图。确认范围及授权后，逐卡比对正文、媒体和章节归属，交付源卡与副本映射。改稿仍走 G4。见[纯复制流程](references/pure-copy.md)。
 
@@ -8,7 +8,7 @@
 
 **你写一张样卡，它把整份材料按这个口径做完。**
 
-墨墨记忆卡（Markji）的制卡技能：拆知识点、设计题面、写卡片正文、按章节排版，可走官方 OpenAPI 直接写入或交付 UTF-8 TXT。TXT 如需带图片、音频，可选 Memo-TXT 的官网 APKG 中转，不用 OpenAPI。扫描件和大 PDF 可以先交给 [Memo-MinerUOCR](https://github.com/Cognifair/memo-mineruocr) 识别成 Markdown，再进入制卡流程。
+墨墨记忆卡（Markji）的制卡技能：拆知识点、设计题面、写卡片正文、按章节排版，可走官方 OpenAPI 直接写入或交付 UTF-8 TXT。TXT 如需带图片、音频，可用内置的官网 APKG 中转，不用 OpenAPI。扫描件和大 PDF 可以先交给 [Memo-MinerUOCR](https://github.com/Cognifair/memo-mineruocr) 识别成 Markdown，再进入制卡流程。
 
 调用名 `$memo-cardest` · [宣传页](https://moka-master.app.workbuddy.host/?sharecode=ZYHGDS4GEB) · [变更记录](CHANGELOG.md)
 
@@ -20,7 +20,7 @@
 
 **逐卡视觉验收**：首稿逐卡截图、实看。修稿后，自动核对整份稿件，只重截有变化或缺图的卡；没看过的卡仍要看。写后全量独立回读并程序比对，完全一致且证据充分时不再截图。见 [G4 规则](references/review-v2.md)。卡面来自经核验的墨墨官网 Web 组件，不等于已在手机或已登录官网验收。
 
-当前截图环境为 Windows、Node.js 24+、Chrome、curl、Python 和 Memo-TXT。截图工具随技能安装；官网公开渲染资源在运行时获取，不随仓库分发。无可用渲染器或媒体尚未解析时标「未验」，不把自动检查或 API 回读一致当作视觉通过。详见 [TXT](references/txt-visual-gate.md) 和 [API](references/api-visual-gate.md)。
+当前截图环境为 Windows、Node.js 24+、Chrome、curl 和 Python。截图工具随技能安装；官网公开渲染资源在运行时获取，不随仓库分发。无可用渲染器或媒体尚未解析时标「未验」，不把自动检查或 API 回读一致当作视觉通过。详见 [TXT](references/txt-visual-gate.md) 和 [API](references/api-visual-gate.md)。
 
 | 你想做什么 | 直接说 | 谁执行 |
 |---|---|---|
@@ -29,7 +29,7 @@
 | **合并两个牌组** | “把这两个牌组合并到一起” | **`memo-cardest` 的 `merge-decks` 流程；先只读计划，复制阶段后续接入** |
 | 表格 | “这张表做成表格卡” | `memo-canvas` |
 | 图像重绘 | “这张公式图/化学结构/流程图保留或重画” | `memo-canvas` |
-| TXT 文件或带媒体导入 | “只给我 TXT”“走 TXT，把图片和音频一起导入” | `memo-txt`；媒体走官网 APKG 中转 |
+| TXT 文件或带媒体导入 | “只给我 TXT”“走 TXT，把图片和音频一起导入” | MC4 内置 TXT；媒体走官网 APKG 中转 |
 | 扫描件 / PDF OCR | “先 OCR 再制卡” | `memo-mineruocr` |
 | 卡片互链 / 目录跳转 | “给这两张卡加双向链接” | `memo-cardlink`（卡跳跳） |
 | Anki 图片挖空迁墨 | “把 Anki 卡迁到墨墨” | `memo-ankigo`（迁墨） |
@@ -139,6 +139,16 @@ git clone https://github.com/Cognifair/memo-cardest.git <技能目录>/memo-card
 - **重启客户端**。Codex / WorkBuddy 只在启动时扫描技能目录，运行中的会话不会重新加载；DSH 会热加载，能看到即时变化。
 - 在对话里说 `$memo-cardest`，或者直接说「帮我做几张卡」——技能的描述里已经写了触发词。
 
+### 继续上次的批次
+
+TXT、OpenAPI、官网 Excel 改卡和媒体中转共用一份 `delivery-route.json`。从技能目录运行 `python -B scripts/mc4.py next --batch "<批次目录>"`，看 `stage` 与 `next.action`。正式开工或接手时加 `--startup` 核对 S0，后续只读重查。详见[批次说明](references/batch-next.md)。
+
+### TXT 已内置
+
+只需要装 MC4。可以说「把这份材料做成 TXT，我自己导入」，也可以「只检查现有 TXT 的格式」。前者逐卡核验后交文件和检查平台，后者仅报告格式问题。独立的 Memo-TXT 技能已停用，统一使用 `$memo-cardest`。脚本入口是 `scripts/txt/cli.py`，原 `finalize` 只做结构校验。详见[按需参考](references/txt-workflow.md)。
+
+只想建空牌组或改名时，见[官网牌组管理](references/web-deck-management.md)。先预检并核对目标，提交后另行回读名称。
+
 ### 支链（可选）
 
 支链是独立仓库，不随本仓库分发。缺了只降级，不影响主流程。
@@ -149,7 +159,6 @@ git clone https://github.com/Cognifair/memo-cardest.git <技能目录>/memo-card
 ```text
 git clone https://github.com/Cognifair/memo-mineruocr.git
 git clone https://github.com/Cognifair/memo-canvas.git
-git clone https://github.com/Cognifair/memo-txt.git
 git clone https://github.com/Cognifair/memo-ankigo.git
 git clone https://github.com/Cognifair/memo-qahelper.git
 ```
@@ -160,7 +169,7 @@ git clone https://github.com/Cognifair/memo-qahelper.git
 
 ## 第一次使用会发生什么
 
-1. **问你要不要自动同步。** 三选一：仅这次同步 / 以后自动帮我同步（需要开启完全权限）/ 不需要。选过的选择会被记住，之后不再重复问。
+1. **选择开工时是否同步。** 仅这次同步 / 以后每次开工时自动同步 / 不需要（长期关闭）。第二项在正式任务开始时检查并更新技能，不安装后台任务。
 2. **需要导入时，开头一次选定路线：OpenAPI 导入 / TXT 多模态手动导入 / TXT 多模态脚本导入。** TXT 内部按成卡是否需要媒体自动选普通 TXT 或 Anki/APKG 中转；执行时不再问手动还是脚本。三条都先交可打开的检查平台，确认后才上传。
 3. **开工。** 先检查源文件有没有文字层：图片版/扫描件会先问你要不要 OCR，不会自己跑一套 OCR；没有文字层时不会假装已经读懂。遇到真实表格或公式图/化学结构/流程图会强制先调用 `memo-canvas`（墨兰迪）；走 API 路线时，每张卡写完都会回读比对，回读结果和写入状态一起报给你。
 
@@ -223,7 +232,7 @@ npm 包已发布：`memo-studio-dsh@0.1.9`。可以直接在 DSH 里说「把 me
 
 **我的材料会被上传吗？** 主流程只在本地读文件。只有你主动选择 MinerU 云端 OCR 时才会提交文件，而且会先确认上传范围；本地 OCR 路线不联网、不需要 Token。
 
-**要不要开自动更新？** 可选。开了会装一个用户级的定时任务，每 6 小时检查一次（Windows 任务计划程序 `MemoCardestSync`，macOS LaunchAgent `com.cognifair.memocardest.sync`），需要完全权限；不开就自己 `git pull`。细节见 [references/auto-update.md](references/auto-update.md)。
+**需要安装定时任务吗？** 平时选[开工自动同步](references/series-sync.md)就够了。希望不开客户端时也每 6 小时更新，可以另外说“帮我安装后台定时同步”。[安装、查询与卸载](references/auto-update.md)由 MC4 处理。
 
 **和 Anki 是什么关系？** 不是 Anki 的替代品，也不解析 Anki 的牌组。只有 [迁墨](https://github.com/Cognifair/memo-ankigo) 这一条支链负责把 Anki 的图片挖空卡转成墨墨原生遮罩。
 
@@ -243,8 +252,8 @@ npm 包已发布：`memo-studio-dsh@0.1.9`。可以直接在 DSH 里说「把 me
 
 | 步骤 | 内容 | 留痕 |
 |---|---|---|
-| **S0** | 首次开头选择同步偏好；`auto` 时只读检查主链与支链，后台任务负责更新；`once` 手动同步一次 | `sync: auto · host up_to_date · 3 checked · no updates` |
-| **G0** | 仅在路线未定时问三选一；**“用 API 查看/读取”只算只读**。TXT 确认会员以定字数上限 | `delivery: openapi\|txt-manual\|txt-script` |
+| **S0** | 正式开工或恢复时用 `mc4.py next --batch <目录> --startup`；同一任务复用结果，自动模式下远端版本缓存两小时 | `s0.status`、`task_reused`、`cache_hits` |
+| **G0** | 仅在路线未定时问三选一；**“用 API 查看/读取”只算只读**。TXT 确认会员以定字数上限 | `delivery: openapi\|txt-manual\|txt-script\|txt-file` |
 | **G1** | 目标与范围：用问题框确认「是否仿首卡样式」与「章节怎么切」 | — |
 | **审材料** | 先取材并认原件（公众号先取正文，Word 先留原件、审计媒体）；适用多页先核序，再预检和提取；有必要且获授权才做正文 OCR；图形与表格一次盘点 | 原始来源、适用的核序凭据和 OCR 路线、图表的处理决定；Word 成稿后另按原题逐卡对账 |
 | **G2** | 按路线读文档：平台语法查 tutuji，API 操作查官方定义；纯文本草稿不要求平台文档 | `docs: openapi@日期` 或 `tutuji@日期`，不适用时写「不适用」 |
@@ -263,10 +272,10 @@ npm 包已发布：`memo-studio-dsh@0.1.9`。可以直接在 DSH 里说「把 me
 - 所有制卡导入只在开头选一次；两条 TXT 路线制作 UTF-8 TXT，不读取 API 凭证。仅交文件不访问账户。
 - 检查学习覆盖度、正文结构、换行与媒体引用；不把接口成功当作客户端渲染验收。
 - API 卡片操作提供本地变更清单、逐项状态和独立回读比对；接口字段按实时文档提取，脚本不联网、不读取凭证、不自动重试或续跑。说明见 [卡片变更记录](references/change-journal.md)。
-- 需要时配合独立的 OCR、文档导入和表格技能；扩展缺失时说明限制，继续完成可交付部分。
+- 需要时配合独立的 OCR 和表格技能；扩展缺失时说明限制，继续完成可交付部分。
 - 批量删除：AI 只把目标卡移入 `DELETE` 章节并回读核对，最后由用户在客户端手动删除该章。
 - 开局强制审查真实表格；发现表格就调用 `memo-canvas`，没有才继续普通制卡。
-- 每次业务任务开局先做一次同步检查（首次会询问授权）：先检查主技能自身，再按已核实仓库更新支链。
+- 正式业务先按[系列同步](references/series-sync.md)执行 S0；首次询问授权，后续沿用同一份设置。
 - 旧称 `Memo_Card_Maker` 仅用于识别自然语言意图，不是另一个调用名。
 
 </details>
@@ -276,15 +285,9 @@ npm 包已发布：`memo-studio-dsh@0.1.9`。可以直接在 DSH 里说「把 me
 
 自动同步要求主技能和支链都是 git 工作副本；拷贝文件或解压 ZIP 安装时，`sync` 会对相应项返回 `skipped: not_a_git_checkout`。更新只显式拉取清单里的远端分支，核对技能身份和版本后做快进合并，不依赖当前分支的 upstream。旧版本没有主链自更新逻辑时，先手动 `git pull` 一次完成 bootstrap，之后由 S0 接管。
 
-状态目录默认是 `%LOCALAPPDATA%\Codex\MemoFramework`。沙箱不允许写时，脚本会自动 fallback 到 `%TEMP%\MemoFramework`，并尽量从原状态复制 `sync_mode` / `last_sync`，不会误报成「锁被占用」。TEMP 也不可写时用显式目录：
+全系列 S0 默认共用 `%LOCALAPPDATA%\Codex\MemoFramework\memo-cardest.json`，不回退临时目录。`busy` 表示另一进程正在同步；读写失败则保留原授权并报告不可用。不同任务共享成功查到的版本，各端单独核对安装。显式要求立即同步才加 `--refresh`；只读查版用 `check --manual`。
 
-```text
-python -B scripts/check_updates.py --state-dir "<workspace>\.memo-state" sync
-```
-
-这是每个工作区独立的状态，可能和桌面端的状态分叉。真实并发锁返回 `busy` / `sync_in_progress`；状态目录不可写返回 `error` / `state_dir_not_writable`，不是锁冲突。
-
-安装用户级后台任务（需要完全权限）：Windows 用 `scripts\windows\install_sync_task.ps1`，macOS 用 `scripts/macos/install_sync_agent.sh`。两个平台都是每 6 小时一次，不检测具体 Agent 进程，同步所有已安装的 Memo 根目录。`auto` 模式下 S0 只跑 `check --include-host --manual`，不改技能文件；实际更新由后台任务执行。当前会话不会重载新版本，更新后需重启或新会话。安装失败必须明确报告，不会假装已安装。
+可选的[后台任务](references/auto-update.md)每 6 小时尝试同步装有 MC4 的各根目录。系统注册和开工偏好分开管理，实际更新仍需长期同步授权。当前技能更新后需重开会话。
 
 </details>
 
@@ -298,8 +301,9 @@ python -B scripts/check_updates.py <命令>
 | 命令 | 作用 |
 |---|---|
 | `inventory` / `status` | 本地已装支链 / 当前同步与授权状态（只读，不联网） |
-| `sync` | 手动或后台完整同步：未授权返回 `needs_consent`；`auto` / `once` 时检查并更新主技能与支链 |
-| `sync-consent once\|auto\|off` | 记录同步授权（仅这次 / 以后自动 / 不需要）；`auto` 的自动更新安装需要完全权限 |
+| `sync --series` | 正式开工的系列同步，按共享设置检查和更新；一次性授权仅在这里消费 |
+| `sync` | 兼容已有后台任务，按根目录运行；不消费系列的 `once` 授权 |
+| `sync-consent once\|auto\|off` | 记录同步授权（仅这次 / 开工自动 / 关闭），不注册或卸载任务 |
 | `check [--manual] [--include-new] [--include-host]` | 只读版本检查；`--include-host` 额外比较主技能本地与远端 HEAD |
 | `discover [--manual]` | 只做新技能发现 |
 | `complete --task-id <id>` | 记录一次业务交付，返回缺失能力是否需要介绍 |
@@ -317,7 +321,7 @@ python -B scripts/check_updates.py <命令>
 | `once` | 只尝试同步这一次；CLI 在动作前持久化清除 `sync_pending_once`，失败或中断也不自动重用授权 |
 | `auto` | 每次任务开局自动同步，不再询问 |
 | `off` | 不同步、不追问；用户主动改口才重新授权 |
-| 节流 | 启动同步每次执行；独立 `check` 与技能发现按来源间隔 24 小时 |
+| 节流 | 同一任务可复用开场结果，自动模式缓存成功查到的版本两小时；独立 `check` 与技能发现按来源间隔 24 小时 |
 | 状态位置 | 写入操作系统本地数据目录，**不写回本仓库** |
 | 状态隔离 | 每个技能独立；安装副本不携带他人的授权 |
 | 异常 | 状态故障不重置授权、不重复询问；更新前检查可写，更新后保存失败返回 `sync_report` 保留实际结果 |
@@ -377,6 +381,8 @@ python -B scripts/check_updates.py <命令>
 <details>
 <summary>展开：维护与本地验证</summary>
 
+维护本机三份安装时，运行 `python -B scripts/mc4.py check-sync` 核对版本、文件哈希、旧 TXT 入口和转发。退出码 2 时按[三端核验](references/batch-next.md#三端核验)排查 `errors`。
+
 发布新版本时，以下四处保持一致：
 
 - [SKILL.md](SKILL.md) 的 `metadata.version`
@@ -387,7 +393,8 @@ python -B scripts/check_updates.py <命令>
 离线测试（只用已有的 Python 3，不需要额外依赖）：
 
 ```text
-python -B scripts/test_check_updates.py
+python -B -m unittest discover -s scripts
+python -B -m unittest discover -s scripts/txt
 ```
 
 测试不访问真实远端版本源，也不写入使用者的授权状态；包含本地 Git 仓库集成测试，覆盖错误 upstream、候选版本或身份不一致、分支分歧、失败分类与状态读写异常。维护后另按 [行为评测](references/behavioral-evals.md) 执行代表性用户场景并记录实际输出。离线测试通过不代表真实账户写入、TXT 导入或客户端渲染已验证。
@@ -416,7 +423,6 @@ memo-cardest/
 |---|---|
 | [Memo-MinerUOCR](https://github.com/Cognifair/memo-mineruocr) | 扫描件与大 PDF 识别、拆分并合并 Markdown |
 | [墨兰迪 Memo-Canvas](https://github.com/Cognifair/memo-canvas) | 表格图片与 LaTeX array 表格制作，扫描图像高清化与忠实重绘 |
-| [墨记文档导入 Memo-TXT](https://github.com/Cognifair/memo-txt) | TXT 容器格式、分卡校验与图片回填 |
 | [迁墨 Memo-AnkiGo](https://github.com/Cognifair/memo-ankigo) | Anki 图片挖空转墨墨原生遮罩 |
 | [Memo-QAhelper](https://github.com/Cognifair/memo-qahelper) | 墨墨记忆卡使用答疑（官方百科与论坛） |
 | [卡跳跳 Memo-CardLink](https://github.com/Cognifair/memo-cardlink) | 卡片单向跳转、双向互链与 Card 引用审计（原 Memo-Link） |

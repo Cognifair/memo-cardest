@@ -134,6 +134,56 @@ class FrameworkTests(unittest.TestCase):
         self.assertFalse(self.state["sync_pending_once"])
         self.assertEqual(m.run_sync(self.cfg, [self.row], self.state, now=101, fetcher=fetch)["status"], "off")
 
+    def test_series_across_clients_uses_remote_only_until_expiry(self):
+        self.state.update(sync_mode="auto")
+        fetch = Mock(return_value="1.1.0")
+        def check(local, when, **kwargs):
+            row = dict(self.row, local_version=local)
+            return m.run_sync(self.cfg, [row], self.state, now=when, fetcher=fetch, series=True, **kwargs)
+        self.assertEqual(check("1.1.0", 100)["cache_hits"], [])
+        with patch.object(m, "apply_update", return_value={"result": "skipped", "reason": "dirty_worktree"}) as update:
+            result = check("1.0.0", 7299)
+            self.assertEqual(result["cache_hits"], ["memo-test"])
+            self.assertEqual(result["updates"][0]["local"], "1.0.0")
+            update.assert_called_once()
+        self.assertEqual(fetch.call_count, 1)
+        self.assertEqual(check("1.1.0", 7300)["cache_hits"], [])
+        self.assertEqual(check("1.1.0", 7301, refresh=True)["cache_hits"], [])
+        self.assertEqual(fetch.call_count, 3)
+        self.state.update(sync_mode="off")
+        self.assertEqual(check("1.1.0", 7302, refresh=True)["status"], "off")
+        self.state.update(sync_mode="unset")
+        self.assertEqual(check("1.1.0", 7302, refresh=True)["status"], "needs_consent")
+        self.assertEqual(fetch.call_count, 3)
+        self.state.update(sync_mode="once", sync_pending_once=True)
+        self.assertEqual(check("1.1.0", 7303)["cache_hits"], [])
+        self.assertEqual(check("1.1.0", 7304)["status"], "off")
+        self.assertEqual(fetch.call_count, 4)
+
+    def test_series_retries_failures_without_rechecking_successes(self):
+        other = dict(self.row, id="memo-other")
+        self.state.update(sync_mode="auto")
+        fetch = Mock(side_effect=["1.0.0", OSError("offline"), "1.0.0", "invalid", "1.0.0"])
+        def run(rows, now, **kwargs):
+            return m.run_sync(self.cfg, rows, self.state, now=now, fetcher=fetch, series=True, **kwargs)
+        self.assertEqual(run([self.row, other], 100)["status"], "partial")
+        result = run([self.row, other], 101)
+        self.assertEqual(result["cache_hits"], ["memo-test"])
+        self.assertEqual(result["checked"], ["memo-test", "memo-other"])
+        self.assertEqual(fetch.call_count, 3)
+        self.assertEqual(run([self.row], 102, refresh=True)["status"], "partial")
+        self.assertEqual(run([self.row], 103)["cache_hits"], [])
+        self.assertEqual(fetch.call_count, 5)
+
+    def test_series_rechecks_changed_source_and_invalid_clock(self):
+        self.state.update(sync_mode="auto")
+        fetch = Mock(return_value="1.0.0")
+        for row, now in [(self.row, 100), (self.row, 99), (dict(self.row,
+                version_url="https://example.com/stable/version.json"), 101)]:
+            result = m.run_sync(self.cfg, [row], self.state, now=now, fetcher=fetch, series=True)
+            self.assertEqual(result["cache_hits"], [])
+        self.assertEqual(fetch.call_count, 3)
+
     def test_apply_update_skips_unsafe_checkouts(self):
         repo = self.base / "repo"
         (repo / ".git").mkdir(parents=True)
@@ -437,6 +487,12 @@ class DiscoveryTests(unittest.TestCase):
         listing.assert_not_called()
         reading.assert_not_called()
         self.assertFalse(self.state["last_checks"])
+
+    def test_retired_txt_is_not_a_new_skill_or_a_sync_target(self):
+        report = self.discover([self.repo("memo-txt"), self.repo("memo-fresh")])
+        self.assertEqual([row["id"] for row in report["new_skills"]], ["memo-fresh"])
+        self.assertNotIn("memo-txt", self.state["discovery_candidates"])
+        self.assertEqual(m.inventory({"satellites": [{"id": "memo-txt"}]}, [self.root]), [])
 
     def test_discovers_unknown_skills_outside_static_list_and_does_not_install(self):
         before = list(self.root.iterdir())
@@ -754,6 +810,34 @@ class CliLifecycleTests(unittest.TestCase):
         self.assertEqual(result["reason"], "sync_in_progress")
         sync.assert_not_called()
 
+    def test_series_task_resume_does_not_rerun_or_grant_consent(self):
+        cfg = dict(skill_id="memo-cardest", series_self={}, satellites=[],
+                   allowed_version_hosts=["example.com"])
+        row = dict(id="memo-test", name="Test", installed=True, local_version="1.0.0",
+                   version_url="https://example.com/test/version.json", install_source="github_public_repository")
+        task = ("--series", "--task-dir", str(self.base / "book"))
+        with patch.object(m, "config", return_value=cfg), patch.object(
+                m, "series_inventory", return_value=[row]), patch.object(m, "fetch_manifest",
+                side_effect=[OSError("offline"), "1.0.0", "1.0.0"]) as fetch:
+            self.assertEqual(self.main_sync(*task)[1]["status"], "needs_consent")
+            fetch.assert_not_called()
+            m.save_state(self.state_dir / "memo-cardest.json", dict(m.default_state(), sync_mode="auto"))
+            self.assertEqual(self.main_sync(*task)[1]["status"], "partial")
+            self.assertEqual(self.main_sync(*task)[1]["status"], "done")
+            self.assertTrue(self.main_sync(*task)[1]["task_reused"])
+            other = self.main_sync("--series", "--task-dir", str(self.base / "other"))[1]
+            self.assertFalse(other["task_reused"])
+            self.assertEqual(other["cache_hits"], ["memo-test"])
+            row["local_version"] = "1.0.1"
+            self.assertFalse(self.main_sync(*task)[1]["task_reused"])
+            self.assertEqual(fetch.call_count, 2)
+            self.assertFalse(self.main_sync(*task, "--refresh")[1]["task_reused"])
+            self.assertEqual(fetch.call_count, 3)
+            self.run_cli("sync-consent", "off")
+            self.assertEqual(self.main_sync(*task)[1]["status"], "off")
+            self.assertTrue(self.main_sync(*task)[1]["task_reused"])
+            self.assertEqual(fetch.call_count, 3)
+
     def test_series_call_uses_cardest_state_and_all_members(self):
         self.state_dir.mkdir()
         shared = self.state_dir / "memo-cardest.json"
@@ -775,7 +859,7 @@ class CliLifecycleTests(unittest.TestCase):
         self.assertEqual(output["scope"], "memo-series")
         _, rows, state = sync.call_args.args
         self.assertEqual(state["sync_mode"], "auto")
-        self.assertEqual([r["id"] for r in rows], ["memo-cardest", "memo-test", "memo-txt"])
+        self.assertEqual([r["id"] for r in rows], ["memo-cardest", "memo-test"])
         self.assertEqual(rows[0]["fetch_branch"], "stable")
         self.assertIn("/stable/version.json", rows[0]["version_url"])
         self.assertEqual(legacy.read_bytes(), original)

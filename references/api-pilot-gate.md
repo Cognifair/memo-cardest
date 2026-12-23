@@ -18,7 +18,7 @@
 
 2. **写前全量视觉核验一次。** 运行 `python -B scripts/api_batch_gate.py stage --journal journal.json --plan visual-plan.json --frozen frozen.json`。保留第一张及各类风险试卡键。试卡包含在[全批核验](review-v2.md)中，不另行截图。保留原始清单和旧签收，不删除已写记录。
 
-3. **试写和扩量。** 按 `api_batch.py next` 的 `prewrite_*` 指令看图、验收、交检查平台，取得用户授权后只写绑定试卡。用 UploadTask 保存独立 GET，按 [回读门禁](api-visual-gate.md) 执行 `reconcile --pilot`。比对通过后才能在授权范围内继续原批。不能拿写入响应或部分回读解锁。旧冻结批次标记 legacy 并保留既有试卡回执约束。
+3. **试写和扩量。** 按 `mc4.py next` 的 `prewrite_*` 指令看图、验收、交检查平台，取得用户授权后只写绑定试卡。用 UploadTask 保存独立 GET，按 [回读门禁](api-visual-gate.md) 执行 `reconcile --pilot`。比对通过后才能在授权范围内继续原批。不能拿写入响应或部分回读解锁。旧冻结批次标记 legacy 并保留既有试卡回执约束。
 
    **真实客户端（可选）**：入口加 `--pilot-review-mode client`，打开已登录墨墨牌组列表和逐张试卡；验证列表能打开、图是正确内容、无异常大字／裁切／遮挡。分别报告列表和卡面。验完保存 `schema:1`、`surface`（`markji_web_signed_in`／`markji_mobile`／`markji_desktop`）、`reviewer`、`deck_list`（含 `deck_id`）及按绑定顺序的 `cards`（各含 `key`、`card_id`、`chapter_id`）。列表及每卡还需 `verdict`、`checked_at`（带时区且不早于回读）、`observation`、`png` 和 `png_sha256`。有异常不得放行。本地截图不作为原生证据。
 

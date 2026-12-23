@@ -1,20 +1,14 @@
 {
   "schemaVersion": 1,
   "product": "MemoCardest",
-  "updatedAt": "2026-11-07",
+  "updatedAt": "2026-12-23",
   "skills": [
     {
       "id": "memo-cardest",
       "name": "墨卡大师",
       "path": ".",
-      "capability": "制卡、改卡、牌组操作与批量删除",
-      "features": ["制卡", "改卡", "牌组操作", "批量删除（DELETE 章）"]
-    },
-    {
-      "id": "memo-txt",
-      "name": "Memo-TXT",
-      "path": "../memo-txt",
-      "capability": "TXT 容器、校验与导入教程"
+      "capability": "制卡、改卡、TXT 导入、牌组操作与批量删除",
+      "features": ["制卡", "改卡", "TXT 容器与校验", "官网导入与改卡", "牌组操作", "批量删除（DELETE 章）"]
     },
     {
       "id": "memo-canvas",

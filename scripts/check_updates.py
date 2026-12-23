@@ -3,6 +3,7 @@
 import argparse
 from contextlib import contextmanager
 from functools import total_ordering
+import hashlib
 import ipaddress
 import json
 import os
@@ -23,7 +24,11 @@ SEMVER = re.compile(r"v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
 MAX_BYTES = 16384
 DEFAULT_STATE = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local/share")) / "Codex/MemoFramework"
 LOCK_WAIT_SECONDS = 2.0
+S0_CACHE_SECONDS = 2 * 60 * 60
+S0_TASK_LIMIT = 128
 SERIES_OWNER = "memo-cardest"
+# Retired standalone entry points remain visible in historical public releases.
+BUILT_IN_SKILLS = frozenset({"memo-txt"})
 
 
 class LockBusy(RuntimeError):
@@ -373,6 +378,8 @@ def series_inventory(cfg, roots):
 def inventory(cfg, roots):
     result = []
     for sat in cfg["satellites"]:
+        if sat["id"] in BUILT_IN_SKILLS:
+            continue
         row = dict(sat, installed=False, local_version=None, path=None, shadowed=[], copies=[],
                    git_checkout=False)
         for root in roots:
@@ -575,7 +582,80 @@ def update_host(host_root):
             "version": target_version, "commit": target}
 
 
-def run_sync(cfg, rows, state, now=None, fetcher=None, host_root=None, host_updater=None):
+def startup_versions(state, rows, now, fetcher, refresh, hits):
+    """Cache only valid remote versions. Each caller still compares its own installation."""
+    previous = state.get("series_versions")
+    previous = previous if isinstance(previous, dict) else {}
+    cache = state["series_versions"] = {}
+    for row in rows:
+        key = row["id"] + "|" + (row["version_url"] or "")
+        entry = previous.get(key)
+        if not isinstance(entry, dict):
+            continue
+        stamp, version = entry.get("at"), entry.get("version")
+        if type(stamp) not in (int, float) or not 0 <= now - stamp < S0_CACHE_SECONDS:
+            continue
+        try:
+            Version(version)
+        except (ValueError, TypeError):
+            continue
+        cache[key] = {"at": stamp, "version": version}
+
+    def lookup(row, hosts):
+        key = row["id"] + "|" + row["version_url"]
+        if not refresh and key in cache:
+            hits.append(row["id"])
+            return cache[key]["version"]
+        cache.pop(key, None)  # A failed forced refresh cannot leave a stale success.
+        version = (fetcher or fetch_manifest)(row, hosts)
+        Version(version)
+        cache[key] = {"at": now, "version": version}
+        return version
+    return lookup
+
+
+def task_key(task_dir, client_root):
+    # Store no project names, documents or local paths in the shared state.
+    paths = [os.path.normcase(str(Path(p).resolve())) for p in (task_dir, client_root)]
+    return hashlib.sha256(json.dumps(paths).encode()).hexdigest()
+
+
+def installation_key(rows):
+    snapshot = [(row["id"], row.get("version_url"), row.get("path"), row.get("local_version"),
+                 row.get("repository_url"), row.get("fetch_branch"), row.get("git_checkout"))
+                for row in rows]
+    return hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
+
+
+def task_result(state, key, rows, refresh):
+    tasks = state.get("series_tasks")
+    if (not key or refresh or not isinstance(tasks, dict) or state["sync_mode"] == "unset"
+            or state.get("sync_pending_once")):
+        return None
+    saved = tasks.get(key)
+    if not isinstance(saved, dict) or saved.get("mode") != state["sync_mode"]:
+        return None
+    if saved.get("installation") != installation_key(rows) or saved.get("status") not in ("off", "done"):
+        return None
+    return dict(status=saved["status"], mode=saved["mode"], task_reused=True,
+                previous_sync=saved.get("at"), checked=[], updated=[], updates=[],
+                skipped=[], failed=[], cache_hits=[], scope="memo-series", consent_owner=SERIES_OWNER)
+
+
+def remember_task(state, key, rows, result):
+    if not key:
+        return
+    tasks = state.get("series_tasks")
+    tasks = tasks if isinstance(tasks, dict) else {}
+    tasks.pop(key, None)
+    if result["status"] in ("done", "off"):
+        tasks[key] = dict(mode=state["sync_mode"], status=result["status"], at=time.time(),
+                          installation=installation_key(rows))
+    state["series_tasks"] = dict(list(tasks.items())[-S0_TASK_LIMIT:])
+
+
+def run_sync(cfg, rows, state, now=None, fetcher=None, host_root=None, host_updater=None,
+             *, series=False, refresh=False):
     """Startup sync: authorized by the one-time prompt, never by silence."""
     mode = state.get("sync_mode", "unset")
     report = {"status": "off", "mode": mode, "checked": [], "updates": [],
@@ -586,6 +666,12 @@ def run_sync(cfg, rows, state, now=None, fetcher=None, host_root=None, host_upda
     authorized_once = mode == "once" and bool(state.get("sync_pending_once"))
     if mode == "off" or (mode == "once" and not authorized_once):
         return report
+    if series:
+        # Series consent is independent of the legacy per-skill check throttle.
+        now = time.time() if now is None else now
+        report["cache_hits"] = []
+        fetcher = startup_versions(state, rows, now, fetcher, refresh or authorized_once,
+                                   report["cache_hits"])
     versions = check_versions(cfg, rows, state, manual=True, now=now, fetcher=fetcher)
     report["checked"] = versions["checked"]
     report["updates"] = versions["updates"]
@@ -750,6 +836,7 @@ def check_new_skills(cfg, roots, state, manual=False, now=None, lister=None, rea
         return report
     state["last_checks"][key] = now
     known = {cfg["skill_id"], *(row["id"] for row in cfg["satellites"])}
+    known.update(BUILT_IN_SKILLS)
     # Exclude all actually installed Memo skills, not just the static satellite list.
     for root in roots:
         if not root.is_dir():
@@ -814,7 +901,19 @@ def check_new_skills(cfg, roots, state, manual=False, now=None, lister=None, rea
     return report
 
 
-def main():
+def startup(task_dir, *, refresh=False):
+    """Run the same locked CLI path for a formal MC4 task; no card or account operations."""
+    from contextlib import redirect_stdout
+    from io import StringIO
+    args = ["sync", "--series", "--task-dir", str(task_dir)]
+    if refresh:
+        args.append("--refresh")
+    with redirect_stdout(StringIO()) as stream:
+        main(args)
+    return json.loads(stream.getvalue())
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--skill-root", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--root", type=Path, action="append", help="Explicit installed-skill search root; repeatable")
@@ -836,6 +935,8 @@ def main():
     sync_consent.add_argument("choice", choices=["once", "auto", "off"])
     sync = sub.add_parser("sync")
     sync.add_argument("--series", action="store_true", help="Run the Memo series startup sync")
+    sync.add_argument("--task-dir", type=Path, help="Reuse S0 for this task and this client")
+    sync.add_argument("--refresh", action="store_true", help="Explicit fresh check; still requires consent")
     missing = sub.add_parser("missing")
     missing.add_argument("--id", required=True)
     missing.add_argument("--session-id", required=True)
@@ -846,14 +947,16 @@ def main():
     checking.add_argument("--include-host", action="store_true", help="Also report the host skill's local/remote HEAD without updating")
     discovering = sub.add_parser("discover")
     discovering.add_argument("--manual", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.action == "sync" and not args.series and (args.task_dir or args.refresh):
+        parser.error("--task-dir and --refresh require sync --series")
     stage = "configuration"
     output = None
     try:
         cfg = config(args.skill_root)
         roots = args.root or [args.skill_root.parent, Path.home() / ".agents/skills", Path.home() / ".codex/skills"]
         roots = list(dict.fromkeys(root.resolve() for root in roots))
-        rows = inventory(cfg, roots)
+        rows = [] if args.action == "sync" and args.series else inventory(cfg, roots)
         series = "series_self" in cfg
         series_run = args.action == "sync" and args.series
         if series_run and not series:
@@ -926,6 +1029,7 @@ def main():
                     if series and cfg["skill_id"] != SERIES_OWNER:
                         print(json.dumps({"status": "use_series_owner", "owner": SERIES_OWNER}))
                         return 1
+                    state.pop("series_tasks", None)
                     state["sync_mode"] = args.choice
                     state["sync_pending_once"] = args.choice == "once"
                     state["auto_check"] = args.choice == "auto"
@@ -936,6 +1040,15 @@ def main():
                         print(json.dumps({"status": "off", "mode": "once",
                                           "reason": "reserved_for_series_startup"}))
                         return 0
+                    if series_run:
+                        rows = series_inventory(cfg, roots)
+                        key = task_key(args.task_dir, roots[0]) if args.task_dir else None
+                        reused = task_result(state, key, rows, args.refresh)
+                        if reused is not None:
+                            print(json.dumps(reused, ensure_ascii=False, indent=2))
+                            return 0
+                        if (args.refresh and state["sync_mode"] == "auto") or state["sync_pending_once"]:
+                            state.pop("series_tasks", None)
                     # Verify writable state before network/mutations. Consume once durably
                     # before updating so a crash cannot replay one-time authorization.
                     stage = "state_preflight"
@@ -944,8 +1057,11 @@ def main():
                     save_state(state_path, reserved)
                     stage = "sync"
                     if series_run:
-                        output = run_sync(cfg, series_inventory(cfg, roots), state)
-                        output.update(scope="memo-series", consent_owner=SERIES_OWNER)
+                        output = run_sync(cfg, rows, state, series=True, refresh=args.refresh)
+                        output.update(scope="memo-series", consent_owner=SERIES_OWNER, task_reused=False)
+                        if output.get("updated"):
+                            rows = series_inventory(cfg, roots)
+                        remember_task(state, key, rows, output)
                     else:
                         output = run_sync(cfg, rows, state, host_root=args.skill_root)
                 elif args.action == "missing":

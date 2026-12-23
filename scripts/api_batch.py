@@ -346,19 +346,19 @@ def inspect(args, out):
                         "--report", report, "--review", full_review))
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    sub = parser.add_subparsers(dest="action", required=True)
-    next_step = sub.add_parser("next", aliases=["status"])
+def add_options(next_step, *, width=375):
     next_step.add_argument("--batch", type=Path, required=True)
     for field in ("pilot-report", "prewrite-report", "preview-report", "visual-report", "visual-txt", "media-manifest"):
         next_step.add_argument("--" + field, type=Path)
-    next_step.add_argument("--width", type=txt_visual.card_width_arg, default=375)
+    next_step.add_argument("--width", type=txt_visual.card_width_arg, default=width)
     next_step.add_argument("--offline", action="store_true")
     next_step.add_argument("--pilot-review-mode", choices=("preview", "client"), default="preview")
+
+
+def evaluate(args):
     out = {"schema": 1, "read_only": True}
     try:
-        inspect(parser.parse_args(argv), out)
+        inspect(args, out)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, zipfile.BadZipFile) as error:
         advice = {
             "local_pilot": "核对试卡报告和回执；缺失或过期时重新截图，保留旧证据，不写卡。",
@@ -371,6 +371,14 @@ def main(argv=None):
                    next={"action": advice.get(out.get("checking"),
                                               "先诊断并修复或重新取得当前证据；保留旧记录，不写卡或重发。")})
     out.pop("checking", None)
+    return out
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    add_options(sub.add_parser("next", aliases=["status"]))
+    out = evaluate(parser.parse_args(argv))
     print(json.dumps(out, ensure_ascii=True))
     return 2 if out["status"] == "blocked" else 0
 

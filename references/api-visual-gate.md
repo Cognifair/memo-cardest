@@ -1,6 +1,6 @@
 # G4：API 全量回读与异常卡复审
 
-新版：上传前已完成[全批视觉核验](review-v2.md)。用 UploadTask.verify 保存真实独立 GET，不使用写响应、候选稿或旧快照。按 api_batch.py next 的参数执行：
+新版：上传前已完成[全批视觉核验](review-v2.md)。用 UploadTask.verify 保存真实独立 GET，不使用写响应、候选稿或旧快照。按 mc4.py next 的参数执行：
 
 ```text
 python -B scripts/check_api_visual.py reconcile --journal journal.json --output exceptions --pilot

@@ -2,6 +2,51 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v4.0.32 — 2026-12-23
+
+影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, companion.json, references/, docs/, scripts/mc4.py, scripts/api_batch.py, scripts/txt_batch.py, scripts/check_updates.py, scripts/deliver.py, scripts/markji-preview/markji-preview.cjs, tests, version.json)
+
+### 变更
+
+- TXT、新建/修改正文的 OpenAPI、官网 Excel、APKG 中转统一由 `mc4.py next` 按同批路线、台账与回执续跑；未知提交/错批/过期证据先核对，禁止重复提交。
+- 正式开工使用 `next --startup` 衔接 S0；日常只读检查与启动同步分开，原 API/TXT 命令继续兼容。
+- 把 Memo-TXT 的容器、校验、导入和图片回填并入 MC4；独立 memo-txt 改为旧调用兼容入口，并从系列安装清单移除。
+- 主入口按需拆分材料、设计、验收、特殊任务与批次记录参考（docs/、references/task-routing.md 等）；`mc4.py check-sync` 核对三端版本、文件与旧命令转发。
+- 交付与视觉门禁接入统一批次入口，未验/证据不足不冒充通过；预览渲染器同步边界。
+
+## v4.0.31-beta — 2026-12-23
+
+影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, references/, scripts/mc4.py, scripts/api_batch.py, scripts/txt_batch.py, scripts/txt/web_batch.py, scripts/check_sync.py, scripts/test_mc4.py)
+
+### 变更
+
+- TXT、新建及修改正文的 OpenAPI、官网 Excel 和 APKG 中转统一从 `mc4.py next` 续跑。按同批路线、台账与回执指明下一步，遇到提交不明、错批或过期证据先核对，禁止重复提交。
+- 正式开工使用 `next --startup` 衔接 S0。日常只读检查与启动同步分开，原 API、TXT 检查命令继续兼容。
+- 主入口前置 S0–G4 及停止条件；材料、设计、验收、特殊任务与批次记录分成按需参考。
+- `mc4.py check-sync` 核对三端系列清单、版本、文件差异、独立 TXT 入口和七条旧命令的转发。
+
+## v4.0.30-beta — 2026-12-23
+
+影响面：memo-cardest(scripts/check_updates.py, scripts/test_check_updates.py, SKILL.md, README.md, references/capability-map.md, references/web-deck-management.md, scripts/web_deck.py, docs/images/, scripts/txt/)
+
+### 变更
+
+- 系列同步和新技能发现均跳过已并入 MC4 的 Memo-TXT，旧清单也不会重新推荐安装。
+- 将官网建空牌组、改名预检与独立回读并入主入口，保留原有两张示例图。
+- 停用独立 TXT 技能。只交文件记为 txt-file，批次检查、交付与官网文本导入统一复核同稿的逐卡视觉证据和网页粘贴稿。
+
+## v4.0.29-beta — 2026-12-23
+
+影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, companion.json, references/txt/, references/txt-workflow.md, references/txt-visual-gate.md, references/creator-preview.md, references/behavioral-evals.md, scripts/txt/, scripts/txt_batch.py, scripts/deliver.py, scripts/markji-preview/markji-preview.cjs)
+
+### 变更
+
+- 把 Memo-TXT 的容器、校验、导入与图片回填实现并入 MC4，TXT 制卡沿用 MC4 单一 S0–G4 主流程。
+- 新增 TXT 批次断点检查；`validate` 和旧 `finalize` 只报告结构结果，只有绑定逐卡 G4 回执的 `deliver` 才生成交付教程。
+- `memo-txt` 改为旧调用兼容入口并转回 MC4；从 Memo 系列安装清单移除该独立支线。
+- 拒绝缺少当前 MC4 视觉回执或失去逐卡证据的 TXT 交接。
+- 旧入口缺少内置模块时不再给出与本地 Beta 版本不符的固定版本号。
+
 ## v4.0.27 — 2026-12-21
 
 影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, references/review-v2.md, references/creator-preview.md, references/txt-visual-gate.md, scripts/capture_reuse.py, scripts/review_ledger.py, scripts/deliver.py, scripts/task_delivery.py, scripts/api_batch*.py, scripts/check_*.py, scripts/markji-preview/markji-preview.cjs, tests, version.json)
