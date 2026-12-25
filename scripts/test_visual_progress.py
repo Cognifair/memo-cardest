@@ -17,7 +17,7 @@ class VisualStudioProgressTests(unittest.TestCase):
             plan.write_text('{"cards":[{},{}]}', encoding="utf-8")
             with patch.dict(os.environ, {"DSH_SESSION_ID": "test", "MEMO_CARDEST_REGISTRY": str(root / "tasks")}):
                 for command, status, code, final, count in (
-                    ("capture", "awaiting_visual_review", 3, "visual_pending", 2),
+                    ("capture", "awaiting_visual_review", 3, "visual_pending", 0),
                     ("capture", "block", 2, "visual_block", 1),
                     ("verify", "pass", 0, "visual_pass", 2),
                 ):
@@ -36,6 +36,18 @@ class VisualStudioProgressTests(unittest.TestCase):
                     record, = set((root / "scan").glob("*.json")) - before
                     end = json.loads(record.read_text(encoding="utf-8"))
                     self.assertEqual((end["phase"], end["unit"], end["done"]), ("closed", final, count))
+
+    def test_scoped_reviews_do_not_claim_delivery(self):
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, DSH_SESSION_ID="scope",
+                                                      MEMO_CARDEST_REGISTRY=str(Path(tmp) / "tasks")):
+            plan = Path(tmp) / "plan.json"
+            plan.write_text('{"cards":[{},{}]}', encoding="utf-8")
+            args = SimpleNamespace(command="verify", plan=plan, journal=[], review_phase="readback_exceptions",
+                                   visual_plan_override=({"cards": [{}]}, "digest"))
+            run_with_visual_progress(args, lambda _: ({"status": "pass"}, 0))
+            path, = (Path(tmp) / "scan").glob("*.json")
+            event = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual((event["unit"], event["total"]), ("visual_verify", 1))
 
     def test_no_session_has_no_registry(self):
         with patch.dict(os.environ, {"DSH_SESSION_ID": ""}):

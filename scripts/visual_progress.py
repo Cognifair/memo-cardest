@@ -16,7 +16,7 @@ def run_with_visual_progress(args, run):
         return run(args)
     try:
         plan = json.loads(args.plan.read_text(encoding="utf-8-sig"))
-        cards = plan["cards"]
+        cards = args.visual_plan_override[0]["cards"] if getattr(args, "visual_plan_override", None) else plan["cards"]
     except (OSError, ValueError, KeyError, TypeError):
         cards = None
     if not isinstance(cards, list) or not cards:
@@ -70,7 +70,18 @@ def run_with_visual_progress(args, run):
         pulse.unit = {"awaiting_visual_review": "visual_pending", "pass": "visual_pass",
                       "block": "visual_block"}.get(status, "visual_unverified")
         try:
-            pulse.close(pulse.total if status in {"awaiting_visual_review", "pass"} else captured())
+            done = pulse.total if status == "pass" else captured()
+            if status == "awaiting_visual_review":
+                # Legacy pending signals encode screenshot counts, never observations.
+                done = 0
+                if "reviewed_cards" in result:
+                    pulse.total = result["total_cards"]
+                    done = result["reviewed_cards"]
+                    pulse.unit = "visual_review" if done < pulse.total else "visual_ready"
+            if status == "pass" and getattr(args, "review_phase", None) == "readback_exceptions":
+                # Reconciliation may still block delivery after the images are checked.
+                pulse.unit = "visual_verify"
+            pulse.close(done)
         except OSError:
             pass
         directory.cleanup()

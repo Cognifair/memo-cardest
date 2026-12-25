@@ -181,6 +181,10 @@ def freeze(plan_path, output):
     from check_api_visual import plan_cards
     plan = read(plan_path)
     plan_cards(plan)
+    route = Path(plan_path).with_name("delivery-route.json")
+    if route.is_file():
+        from check_txt_visual import verify_examples
+        verify_examples(plan, read(route))
     sources = source_inventory(plan)
     if "content_coverage" in plan:
         from content_gate import inventory
@@ -247,12 +251,13 @@ def check_content_review(state, plan, plan_path, frozen, basis, sources, receipt
 
 
 def stage_inputs(state, plan_path, frozen, receipt=None):
-    from check_txt_visual import expected_body
+    from check_txt_visual import expected_body, verify_examples
     items = body_items(state)
     plan, cards, keys, basis, sources = frozen_plan(plan_path, frozen)
     need(keys == [i["key"] for i in items] and all(i["status"] == "planned" for i in items),
          "g4_stage_requires_full_original_unwritten_scope")
     need(len({i["expected"]["deck_id"] for i in items}) == 1, "g4_requires_one_target_deck_per_batch")
+    examples = verify_examples(plan)
     content = check_content_review(state, plan, plan_path, frozen, basis, sources, receipt)
     manifests = {}
     decisions = plan.get("media_decisions", {})
@@ -269,7 +274,7 @@ def stage_inputs(state, plan_path, frozen, receipt=None):
         lines = expected["content"].replace("\r\n", "\n").replace("\r", "\n").strip().split("\n")
         need(lines and not any(re.fullmatch(r"[ \t]*===[ \t]*", x) or x.lstrip().startswith("###")
                                for x in lines), "card_conflicts_with_visual_txt_container")
-        expected_body(lines, card, dict(sourceLine=1, sourceLastLine=len(lines)))
+        expected_body(lines, card, dict(sourceLine=1, sourceLastLine=len(lines)), examples)
     chosen = pilot_indices(cards, items, sources)
     return cards, keys, basis, items, chosen, manifests, converted, content
 
@@ -309,7 +314,7 @@ def stage(journal, plan_path, frozen):
     options = {}
     if "review_policy_sha256" in basis:
         revision = dict(review_policy_sha256=basis["review_policy_sha256"])
-        options = {k: plan[k] for k in ("kind", "reviews_dir", "review_task") if k in plan}
+        options = {k: plan[k] for k in ("kind", "reviews_dir", "review_task", "word_examples") if k in plan}
         options.update(sources=plan["sources"], source_hashes={k: v["sha256"] for k, v in basis["sources"].items()})
     save_new(prewrite_plan, dict(schema=1, cards=projected_cards, **options, **revision))
     save_new(root / "binding.json", dict(schema=1, identity=identity(state), **revision,

@@ -2,10 +2,10 @@
 name: memo-cardest
 description: 墨卡大师 Memo-Cardest，把学习材料拆成墨墨记忆卡（Markji），设计题型与正文，经官方 API、TXT 文件或 TXT 加官网 APKG 中转（图片、音频）交付；也处理改卡、牌组、批量删除（DELETE 章）及表格、OCR、卡跳跳、Anki 支线路由。开工先做启动同步。用户说墨卡大师、Memo-Cardest、MC4、Memo_Card_Maker、Memo-TXT、墨记文档导入、墨墨制卡、墨记制卡，或要求 TXT 容器、官网导入、连接墨墨 API、修改牌组卡片时使用。TXT 的制卡工作流统一由 MC4 管理，细节按需读取内置参考。不用于墨墨背单词；仅 OCR 或文档转换使用 memo-mineruocr。
 metadata:
-  version: "4.0.32"
+  version: "4.0.37"
 ---
 
-# 墨卡大师 Memo-Cardest v4.0.32
+# 墨卡大师 Memo-Cardest v4.0.37
 
 调用 `$memo-cardest`。制卡、改正文和可导入 TXT **只有一条主流程**。读完本页，进入每一步前读表中对应参考，按实际证据推进。用户说“只要 TXT”“我自己导”“不用给我看”仍需验收。
 
@@ -18,7 +18,7 @@ metadata:
 | G1 [范围与材料](references/card-intake.md#g1) | 认原件，先核页序再读多页正文；一次盘点图、表。确认样式与切章，校验 `chapter_plan.json` | “按章节”不够明确；未确认不生成。原位改卡保留原 ID 和归属，不重切章 |
 | G2 [核对文档](references/card-design.md#g2) | 按路线实读最新语法、API 文档，记实际日期 | 缺适用文档只做草稿 |
 | G3 [拆卡与设计](references/card-design.md#g3) | 从来源独立保存清单；按题型读 `memo-designer` 规范，逐项对账。公式另过 [G3.5](references/formula-cards.md) | 不从成稿倒推；API 改卡先过[内容验收](references/content-acceptance.md) |
-| G4 [验收与交付](references/card-delivery.md) | AI 全量逐卡实看 → verify → 发同稿检查平台链接 → 核对本批授权后才写 → 独立回读 | 结构通过不算验收。缺证据或平台失效不交成品、不写入。只交文件发链接后结束 |
+| G4 [验收与交付](references/card-delivery.md) | AI 全量逐卡实看 → v2 每批最多 10 张即 verify 归档 → 发同稿检查平台链接 → 核对本批授权；TXT 新建脚本及 APKG 上传先读取官网昵称和 UID，[回到对话等用户选择](references/txt/cli-contract.md#每次提交都确认当前账号) → 写入并独立回读 | 结构通过不算验收。缺证据、平台失效或脚本账号未确认，不写入。只交文件发链接后结束 |
 
 修稿先归档观察，整稿重新核对，只重截变化或缺图的卡，只看队列中缺有效观察的卡。`preview_ready` 不代表用户已收到链接；核对公开回复含 `final_message` 的可点击链接。写后回读差异未解决不放行，最终回复再附核对后的链接。只报告实际检查和未验证项。
 

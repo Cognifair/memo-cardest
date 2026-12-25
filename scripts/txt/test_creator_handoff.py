@@ -170,6 +170,7 @@ class CreatorHandoffTests(unittest.TestCase):
     def test_commit_passes_exact_audited_multichapter_paste_with_solid_badge(self):
         with TemporaryDirectory() as temp, redirect_stdout(StringIO()), \
                 patch.object(import_txt, "browser_context", return_value=nullcontext(Mock())), \
+                patch.object(import_txt, "confirm_import_account") as approval, \
                 patch.object(import_txt, "run_import") as run:
             root = Path(temp)
             txt, receipt, paste = (root / name for name in ("deck.txt", "receipt.json", "web-paste.txt"))
@@ -180,7 +181,17 @@ class CreatorHandoffTests(unittest.TestCase):
             paste.write_bytes(audited.encode())
             with preview(receipt, purpose="txt-import", text=original, count=2,
                          bindings={"web_paste_sha256": gate.file_sha(paste)}):
-                import_txt.main([str(txt), "--target-name", "target", "--commit", "--receipt", str(receipt)])
+                argv = [str(txt), "--target-name", "target", "--commit", "--receipt", str(receipt)]
+                approval.side_effect = RuntimeError("用户关闭账号确认页")
+                with self.assertRaisesRegex(RuntimeError, "关闭账号确认页"):
+                    import_txt.main([*argv, "--create-target"])
+                run.assert_not_called()
+                self.assertFalse((root / "upload-attempt.json").exists())
+                approval.side_effect = None
+                import_txt.main(argv)
+                self.assertEqual(approval.call_count, 2)
+                self.assertIn("2 张卡", approval.call_args.args[1])
+                self.assertIs(run.call_args.kwargs["guard"], approval.return_value)
                 self.assertEqual(run.call_args.args[2:4], (audited, 2))
                 self.assertEqual(import_txt.card_bodies(audited),
                                  [f"{SOLID_BADGE_QUESTION}\n---\n答案一", "第二题\n---\n答案二"])
@@ -196,8 +207,10 @@ class CreatorHandoffTests(unittest.TestCase):
                 patch.object(import_txt, "existing_count", return_value=0), patch.object(import_txt, "import_preview") as view:
             args = Mock(commit=True, create_target=False, target_url=None)
             check = Mock(side_effect=[None, ValueError("平台失效")])
+            ctx = Mock()
             with self.assertRaisesRegex(ValueError, "平台失效"):
-                import_txt.run_import(Mock(), args, "题面", 1, verify_handoff=check, record=Mock())
+                import_txt.run_import(ctx, args, "题面", 1, guard=Mock(ctx=ctx),
+                                      verify_handoff=check, record=Mock())
             view.assert_called_once()
             editor.get_by_role.assert_not_called()
 
@@ -233,6 +246,7 @@ class CreatorHandoffTests(unittest.TestCase):
             with preview(receipt, purpose="apkg", text=projection, count=2,
                          bindings={"files": gate.fingerprints([template, package])}), \
                     patch.object(web_media, "browser_context", return_value=nullcontext(Mock())), \
+                    patch.object(web_media, "confirm_import_account") as approval, \
                     patch.object(web_media, "library"), \
                     patch.object(web_media, "upload_apkg", return_value=Mock(url="https://www.markji.com/deck/editor/source")) as up, \
                     patch.object(web_media, "export_txt", side_effect=lambda _, p: p.write_bytes(EXPORT.encode())), \
@@ -241,6 +255,9 @@ class CreatorHandoffTests(unittest.TestCase):
                 web_media.main(["run", "--apkg", str(package), "--template", str(template), "--target-name", "target",
                                 "--run-dir", str(run_dir), "--fill-only", "--apkg-receipt", str(receipt)])
                 up.assert_called_once()
+                approval.assert_called_once()
+                self.assertIn("1 个中转 APKG", approval.call_args.args[1])
+                self.assertIs(up.call_args.kwargs["guard"], approval.return_value)
                 for callback in (open_target, create, view):
                     callback.assert_not_called()
                 filled = run_dir / "filled.txt"

@@ -2,13 +2,47 @@ from pathlib import Path
 import importlib.util
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, MagicMock, patch
 import sys
 
 import web_media as m
+from login_handoff import ACCOUNT_URL, ConfirmedImportAccount
 
 
 class SubmitTitleTests(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "requires Playwright")
+    def test_final_media_click_is_journaled_before_timeout(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            final = m.finished_txt(m.fill_refs(TEMPLATE, m.media_refs(EXPORT)), "测试")
+            for name, data in [("export", EXPORT), ("template", TEMPLATE), ("final", final)]:
+                (root / name).write_bytes(data.encode())
+            args = ["run", "--template", str(root/"template"), "--exported-txt", str(root/"export"),
+                    "--target-name", "测试", "--target-url", TARGET, "--run-dir", str(root/"run"),
+                    "--final-txt", str(root/"final"), "--receipt", str(root/"receipt"), "--commit"]
+            editor = Mock(url=TARGET)
+            attempt = root / "upload-attempt.json"
+            def click():
+                self.assertEqual(json.loads(attempt.read_bytes())["status"], "attempted")
+                raise TimeoutError()
+            editor.get_by_role.return_value.click.side_effect = click
+            with patch("playwright.sync_api.sync_playwright", MagicMock()), patch.multiple(
+                    m, require_txt_receipt=Mock(return_value=("url", m.preview_text(final)[0])),
+                    library=Mock(), browser_context=MagicMock(), open_editor=Mock(return_value=editor),
+                    confirm_import_account=Mock(), submit_baseline=Mock(return_value=0), import_preview=Mock()):
+                with self.assertRaisesRegex(ValueError, "可见 Chrome"):
+                    m.main([*args, "--headless"])
+                m.confirm_import_account.assert_not_called()
+                with self.assertRaisesRegex(RuntimeError, "未重试"):
+                    m.main(args)
+                m.confirm_import_account.assert_called_once()
+                m.confirm_import_account.return_value.before_write.assert_called_once_with("提交媒体 TXT 前")
+                self.assertEqual(json.loads(attempt.read_bytes())["status"], "uncertain")
+                with self.assertRaisesRegex(ValueError, "只读核对"):
+                    m.main(args)
+                editor.get_by_role.return_value.click.assert_called_once()
+
     def test_plain_and_styled_identical_visible_titles_are_kept(self):
         self.assertEqual(m.submit_titles("相同  题面\n===\n[P#H1#[T#B#相同 题面]]"),
                          ["相同 题面", "相同 题面"])
@@ -152,13 +186,17 @@ class ProbeTests(unittest.TestCase):
                 if "not found" in str(exc).lower():
                     self.skipTest("optional Chrome channel not installed")
                 raise
-            ctx = browser.new_context(accept_downloads=True)
+            ctx = browser.new_context(accept_downloads=True, service_workers="block")
             ctx.set_default_timeout(8000)
+            account = {"uid": "12340001"}
             def route(r):
                 if r.request.url == "https://www.markji.com/mock-export":
                     return r.fulfill(status=200, content_type="text/plain; charset=utf-8",
                                      headers={"Content-Disposition": "attachment; filename=probe.txt"},
                                      body=EXPORT)
+                if r.request.url == ACCOUNT_URL:
+                    return r.fulfill(status=200, content_type="text/html; charset=utf-8",
+                        body=f'<main>账号管理<br>测试账号<br>账号与安全<br>UID<br>{account["uid"]}<br>退出登录</main>')
                 return r.fulfill(status=200, content_type="text/html; charset=utf-8",
                     body={m.HOME_URL: LIBRARY, SOURCE: SOURCE_PAGE, TARGET: DEST_PAGE,
                           "https://www.markji.com/deck/editor/new": NEW_DECK_PAGE,
@@ -168,11 +206,28 @@ class ProbeTests(unittest.TestCase):
             dest = m.open_editor(ctx, TARGET, "target")
             package = Path(temp) / "probe.apkg"
             package.touch()
+            guard = ConfirmedImportAccount(ctx, "12340001", Mock())
+            with self.assertRaisesRegex(ValueError, "没有本次浏览器会话的账号确认"):
+                m.upload_apkg(lib, package, 3000, verify_handoff=Mock(), guard=None)
+            account["uid"] = "98760002"
+            with self.assertRaisesRegex(RuntimeError, "未执行本步骤写入"):
+                m.upload_apkg(lib, package, 3000, verify_handoff=Mock(), guard=guard)
+            self.assertEqual(lib.locator('input[type=file]').evaluate("(e) => e.files.length"), 0)
+            account["uid"] = "12340001"
+            def switch_before_submit():
+                if changed.call_count == 3:
+                    account["uid"] = "98760002"
+            changed = Mock(side_effect=switch_before_submit)
+            with self.assertRaisesRegex(RuntimeError, "未确认中转牌组"):
+                m.upload_apkg(lib, package, 3000, verify_handoff=changed, guard=guard)
+            self.assertFalse(lib.locator("#row").is_visible())
+            lib.reload()
+            account["uid"] = "12340001"
             checker = Mock()
-            source = m.upload_apkg(lib, package, 3000, verify_handoff=checker)
+            source = m.upload_apkg(lib, package, 3000, verify_handoff=checker, guard=guard)
             self.assertEqual(checker.call_count, 3)
             with self.assertRaises(ValueError):
-                m.upload_apkg(lib, package, 3000, verify_handoff=checker)
+                m.upload_apkg(lib, package, 3000, verify_handoff=checker, guard=guard)
             saved = Path(temp) / "raw.txt"
             m.export_txt(source, saved)
             template = TEMPLATE

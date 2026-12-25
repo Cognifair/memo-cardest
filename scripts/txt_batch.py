@@ -67,6 +67,7 @@ def inspect(args, route=None, *, relay=None):
     if not plan_path.is_file():
         return step("plan", "按来源独立建立 visual-plan.json；不得从成稿倒推。")
     plan, plan_sha = visual.load(plan_path)
+    visual.verify_examples(plan, route)
     cards = visual.entries(plan)
     if route.get("plan_sha256") != plan_sha or plan.get("diagnostic_only"):
         return step("plan", "核对生成前 check-plan 留存的清单基线。不可用诊断稿或事后补签。")
@@ -149,10 +150,14 @@ def inspect_visual(args, plan_path, plan, plan_sha, raw, review, step, result,
     result.update(report=str(report), review_binding=binding)
     pending = ledger.pending(root, queue)
     if not review.is_file():
-        return step("visual_review" if pending else "verify", "按队列逐卡实看后保存阶段回执并 verify；有效观察可复用。",
+        return step("visual_review" if pending else "verify", "按队列逐卡实看，每批最多 10 张，随即保存阶段回执并 verify；有效观察可复用。",
                     queue=pending)
     try:
         ledger.review(root, binding, queue, review, report, write=False)
+    except ledger.IncompleteReview as error:
+        if len(error.missing) == len(pending):
+            return step("visual_review", "继续实看待审卡，每批最多 10 张并立即 verify。", queue=pending)
+        # Valid unarchived observations must be saved before taking the next chunk.
     except (ValueError, KeyError, TypeError, OSError) as error:
         return step("visual_review", "核对逐卡观察、反馈和当前截图绑定，修正后 verify。", reason=str(error), queue=pending)
     if pending:

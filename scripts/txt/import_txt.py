@@ -6,10 +6,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from card_limits import limits_for
+from submission import Submission
 from web_readback import Export, missing_visual, persist, txt_result
 from creator_handoff import file_sha, require_txt_receipt, sha
 from lint_txt import lint_text
-from login_handoff import AccountGuard, account_arg, browser_context
+from login_handoff import account_arg, browser_context, confirm_import_account
 from web_media import (
     DEFAULT_PROFILE, HOME_URL, SLOT, card_bodies, count_pattern, create_target, export_txt,
     has_local_media, import_preview, library, library_row, named_folder, open_editor,
@@ -88,17 +89,25 @@ def run_import(ctx, args, payload, expected, *, record=print, pause=input, guard
         if verify_handoff is None:
             raise ValueError("缺少检查平台写前回执，未开始官网导入。")
         verify_handoff()
+        if guard is None or guard.ctx is not ctx:
+            raise ValueError("没有本次浏览器会话的账号确认，未开始官网导入。")
+    def begin():
+        return Submission(args.path, args.txt_sha256, args.target_name, expected, getattr(args, "batch", None))
+
     lib = library(ctx, HOME_URL)
     creating = getattr(args, "create_target", False)
     if creating:
         if named_folder(lib, args.target_name, 15_000, allow_missing=True) or library_row(lib, args.target_name).count():
             raise ValueError("牌库已有同名牌组，未创建；请核对后指定已有牌组。")
-        if guard:
-            guard.before_write("新建目标前")
         verify_handoff()
+        guard.before_write("新建目标前")
+        attempt = begin()
+        attempt.mark("create_attempted")
         try:
             dest = create_target(lib, args.target_name)
+            attempt.mark("created")
         except Exception as exc:
+            attempt.mark("uncertain", operation="create")
             raise RuntimeError("创建结果未确认；请先检查牌库，不要重跑。") from exc
         record(f"已打开新建目标：{args.target_name}，尚未导入。")
     else:
@@ -142,15 +151,18 @@ def run_import(ctx, args, payload, expected, *, record=print, pause=input, guard
         if not args.no_wait:
             pause("可在 Chrome 检查预览；按 Enter 关闭（脚本不会点导入）。")
         return
-    if guard:
-        guard.before_write("提交 TXT 前")
     verify_handoff()
+    guard.before_write("提交 TXT 前")
+    if not creating:
+        attempt = begin()
+    attempt.mark("attempted", before=before_count, editor=url.split("?")[0])
     try:
         dest.get_by_role("button", name="导入", exact=True).click()
         dest.get_by_text("取消导入", exact=True).wait_for(state="hidden", timeout=25_000)
         if creating:
             dest.wait_for_url(re.compile(r"^https://www\.markji\.com/deck/editor/(?!new(?:\?|$))[A-Za-z0-9_-]+(?:\?.*)?$"))
             url = web_url(dest.url, editor=True)
+        attempt.mark("submitted", editor=url.split("?")[0])
         record(f"导入面板已关闭，待独立回读：{url}")
         check = open_editor(ctx, url, args.target_name)
         check.locator("header").get_by_text(count_pattern(before_count + expected)).wait_for(timeout=25_000)
@@ -163,13 +175,16 @@ def run_import(ctx, args, payload, expected, *, record=print, pause=input, guard
                 report.update(verified=False, reason="insufficient_evidence", visual_keys=list(changes),
                               matched=len(batch)-len(changes))
         proof = persist(getattr(args, "receipt", None), "txt", report,
-                        [list(after), getattr(after, "chapters", [])], changes)
+                        [list(after), getattr(after, "chapters", [])], changes, fallback=attempt.path.parent)
+        attempt.finish(proof, report["verified"])
         if proof:
             record(f"回读回执：{proof}；待视觉复审：{len(changes)} 张")
         verify_batch(before, after, batch)
         if not report["verified"]:
             raise ValueError("写前证据缺失，异常卡待复审。")
     except Exception as exc:
+        if attempt.row["status"] not in ("verified", "different"):
+            attempt.mark("uncertain", operation="import")
         raise RuntimeError("已尝试提交一次，但提交或正文回读未确认；请先检查牌组，不要重跑。") from exc
     record(f"已独立回读：{before_count} → {before_count + expected} 张；本批有序正文 {expected}/{expected} 一致。")
 
@@ -179,9 +194,10 @@ def main(argv=None):
     parser.add_argument("path", type=Path, help="成品 TXT 文件路径")
     parser.add_argument("--target-name", required=True, help="目标牌组的准确名称，与文件头一致")
     parser.add_argument("--target-url", help="指定墨墨官网编辑链接；省略则按名称搜索")
+    parser.add_argument("--batch", type=Path, help="批次目录；默认从原稿向上定位 delivery-route.json")
     parser.add_argument("--profile", type=Path, default=DEFAULT_PROFILE,
                         help="MC4 独立 Chrome 配置；默认保留旧目录以复用登录态")
-    parser.add_argument("--handoff-account", type=account_arg, help="用临时 Chrome 手动登录，核对官网账号标识后继续")
+    parser.add_argument("--handoff-account", type=account_arg, help="用临时 Chrome 手动登录，并额外核对账号标识；仍须确认本次账号")
     parser.add_argument("--member", choices=["free", "pro"], default="free")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--commit", action="store_true", help="预览通过后提交一次，独立导出核对正文")
@@ -226,14 +242,19 @@ def main(argv=None):
             raise ValueError("已验收网页粘贴稿在准备期间变化，未继续提交。")
     if args.check_only:
         return
+    if args.commit:
+        args.txt_sha256 = sha(raw)
+        Submission(args.path, args.txt_sha256, args.target_name, expected, args.batch)
     from playwright.sync_api import sync_playwright
     with sync_playwright() as playwright, browser_context(
             playwright, args.profile, expected_account=args.handoff_account) as ctx:
         ctx.set_default_timeout(15_000)
         record = lambda event: print(event, flush=True)
-        guard = AccountGuard(ctx, args.handoff_account, record) if args.handoff_account else None
-        if guard:
-            guard.wait_for_login()
+        guard = None
+        if args.commit:
+            action = "新建牌组并导入" if args.create_target else "导入已有牌组"
+            guard = confirm_import_account(ctx, f"{action}「{args.target_name}」 · {expected} 张卡",
+                                           expected=args.handoff_account, record=record)
         run_import(ctx, args, payload, expected, record=record, guard=guard,
                    verify_handoff=verify_handoff if args.commit else None)
 

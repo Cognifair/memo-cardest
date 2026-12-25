@@ -38,15 +38,24 @@ def next_step(args, startup=None):
     run = base / route.get("run_dir", "run")
     if not all(p.resolve().is_relative_to(base) for p in (edit, source, run)):
         raise ValueError("批次目录必须位于同一批次根下")
-    attempted = any((p / "upload-attempt.json").exists() for p in (base, base / "edit-dir", edit))
+    attempted = {p / "upload-attempt.json" for p in (base, base / "edit-dir", edit)
+                 if (p / "upload-attempt.json").exists()}
     excel = any((p / f).exists() for p in (base, edit, base / "edit-dir") for f in ("batch.json", "modified.xlsx"))
     excel |= any((p / "export.json").exists() for p in (base, source, base / "export-dir"))
-    web = excel or attempted or any(p.exists() for p in
+    web = excel or bool(attempted) or any(p.exists() for p in
                                     (base / "final.txt", base / "filled.txt", run / "filled.txt"))
     if (api and web) or (api and route_sha and delivery != "openapi") or (web and delivery == "openapi"):
         return step("route_conflict", "路线和现有批次证据冲突。先只读核对原目录、台账和已写范围，禁止重发。", blocked=True)
     if attempted or (delivery != "openapi" and route.get("submission", "none") != "none"):
-        return step("readback_only", "已有提交痕迹或结果不明。只读独立导出核对整批、身份、顺序和正文；禁止重传。", blocked=True)
+        from txt.submission import inspect_attempt
+        state = "uncertain"
+        if (len(attempted) == 1 and delivery == "txt-script" and
+                route.get("operation", "new") == ("edit" if excel else "new")):
+            state = inspect_attempt(next(iter(attempted)), route.get("target_name"), excel)
+        if state == "verified" and route.get("submission", "none") in ("none", "verified", "submitted", "attempted"):
+            return dict(status="batch_complete", stage="readback_verified", submission=state, missing=[],
+                        delivery_ready=False, next={"action": "独立回读一致，禁止重传；核对客户端预览和交接。"})
+        return step("readback_only", "已有提交痕迹或结果不明。只读独立导出核对整批、身份、顺序和正文；禁止重传。", blocked=True, submission=state)
     if not route_sha and not api:
         if startup is not None:
             return step("route", "按 G0 保存 delivery-route.json，sync 沿用本次 S0 结果；不猜路线或授权。")
@@ -54,6 +63,12 @@ def next_step(args, startup=None):
     sync_pending = bool(route_sha) and route.get("sync") not in ("done", "off", "busy", "error", "partial")
     if sync_pending and not api:
         return step("sync", "先核对 S0 实际结果；needs_consent 待用户选择，异常按系列同步说明处理。")
+    if not api and route.get("operation", "new") == "new":
+        from word_examples import inventory
+        try:
+            inventory(route)
+        except ValueError as error:
+            return step("example_choice", str(error))
     if delivery == "openapi" or api:
         if args.report or args.txt or args.review:
             raise ValueError("API 使用 --prewrite-report 等分阶段参数，不能混用 TXT 报告。")

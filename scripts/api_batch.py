@@ -242,9 +242,13 @@ def inspect(args, out):
                 out.update(review_report=str(report), review_queue=queue, review_binding=review_basis)
             if not review.is_file():
                 return step("prewrite_review", ["prewrite-review.json"],
-                            "按 review_queue 对照来源，实看待审卡的全部分段，保存观察回执。不要重截整批或等待用户代验。")
+                            "按 review_queue 对照来源，实看待审卡的全部分段，v2 每批最多 10 张即 verify 归档。不要重截整批或等待用户代验。")
             if v2:
-                ledger_reviews.review(store, review_basis, queue, review, report, write=False)
+                try:
+                    ledger_reviews.review(store, review_basis, queue, review, report, write=False)
+                except ledger_reviews.IncompleteReview:
+                    return step("prewrite_review", ["prewrite-review.json"],
+                                "按 review_queue 继续实看，每批最多 10 张，立即 verify 归档。")
             else:
                 txt_visual.verify_review(review, queue, review_basis["txt_sha256"], review_basis["plan_sha256"],
                                          report_sha, paste_sha)

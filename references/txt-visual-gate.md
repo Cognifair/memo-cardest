@@ -47,7 +47,7 @@
 
    找到自己的错误，写一份本地 `visual-acceptance-feedback.md`：二级标题必须含「问题与证据」「修复与复验」「技能修改建议」。写卡号、所在面、旧／新 TXT 哈希（未改稿注明相同）、图或报告路径、触发条件、已知或未确认根因、最小修复和可检验的技能修改建议。不把反馈自动应用到技能或对外发送。
 
-4. **保留逐卡记录并完成门禁。** 按 [G4 v2](review-v2.md) 填写逐卡记录。将 capture 返回的 review_binding 作为根字段，附加 cards、self_errors_found 和 feedback；发现自身错误必须提供上述反馈文件路径列表。
+4. **保留逐卡记录并完成门禁。** 按 [G4 v2](review-v2.md) 填写逐卡记录，每看完一批（最多 10 张）立即运行下方 verify 归档，再继续下一批。将 capture 返回的 review_binding 作为根字段，附加 cards、self_errors_found 和 feedback；发现自身错误必须提供上述反馈文件路径列表。
 
    ```text
    python -B scripts/check_txt_visual.py verify "<最终TXT>" --plan "<清单>" --report "<截图report.json>" --review "<视觉记录>"

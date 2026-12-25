@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 import bulk_edit_images as images
 from bulk_edit_xlsx import build, json_data, json_read, json_write, need, projection, read_book
 from creator_handoff import require_receipt, sha
+from submission import excel_result
 from import_txt import existing_count
 from web_readback import missing_visual, persist
 from login_handoff import AccountGuard, account_arg, browser_context
@@ -245,6 +246,7 @@ class ExcelConfirmationError(RuntimeError):
 
 
 def compare_export(folder, batch, actual, receipt=None):
+    excel_result(folder, batch.manifest_sha)
     report = matches(batch.after, actual)
     changes = {row.card_id: row.content for row in actual if row.card_id in report.get("different_card_ids", [])}
     if receipt and "different_card_ids" in report:
@@ -256,6 +258,7 @@ def compare_export(folder, batch, actual, receipt=None):
     report.update(visual_keys=list(changes), matched=len(actual)-len(changes)
                   if "different_card_ids" in report else 0)
     proof = persist(receipt, "xlsx", report, [asdict(row) for row in actual], changes, folder)
+    excel_result(folder, batch.manifest_sha, proof)
     return dict(report, readback_receipt=proof)
 
 

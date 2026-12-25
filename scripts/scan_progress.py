@@ -19,7 +19,7 @@ SCAN_DIR_NAME = "scan"
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
 def _session_id() -> str:

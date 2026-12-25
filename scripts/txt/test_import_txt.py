@@ -15,6 +15,18 @@ SOLID_BADGE_QUESTION = (
 
 
 class ImportTxtTests(unittest.TestCase):
+    def committed(self, **kwargs):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "batch" / "final.txt"
+        path.parent.mkdir()
+        path.write_bytes(b"fixture")
+        return SimpleNamespace(path=path, txt_sha256=tool.file_sha(path), **kwargs)
+
+    def with_confirmed_account(self, ctx, *args, **kwargs):
+        """These tests exercise the import phase after the separate user prompt."""
+        return tool.run_import(ctx, *args, guard=Mock(ctx=ctx), **kwargs)
+
     def test_solid_badge_first_line_reaches_submit_preflight_unchanged(self):
         body = f"### 第一章\n\n{SOLID_BADGE_QUESTION}\n---\n答案"
         with TemporaryDirectory() as folder:
@@ -72,9 +84,11 @@ class ImportTxtTests(unittest.TestCase):
         dest = editor.return_value
         dest.url = "https://www.markji.com/deck/editor/test"
         dest.get_by_text.return_value.wait_for.side_effect = RuntimeError("uncertain")
-        args = SimpleNamespace(target_name="测试", target_url=None, commit=True)
+        args = self.committed(target_name="测试", target_url=None, commit=True)
         with self.assertRaisesRegex(RuntimeError, "不要重跑"):
-            tool.run_import(Mock(), args, "问题", 1, record=Mock(), verify_handoff=Mock())
+            self.with_confirmed_account(Mock(), args, "问题", 1, record=Mock(), verify_handoff=Mock())
+        with self.assertRaisesRegex(ValueError, "只读核对"):
+            self.with_confirmed_account(Mock(), args, "问题", 1, record=Mock(), verify_handoff=Mock())
         dest.get_by_role.return_value.click.assert_called_once_with()
 
     @patch.object(tool, "library")
@@ -86,9 +100,9 @@ class ImportTxtTests(unittest.TestCase):
     def test_commit_reopens_deck_for_body_readback(self, export, reopen, baseline, preview, editor, library):
         dest = editor.return_value
         dest.url = "https://www.markji.com/deck/editor/test"
-        args = SimpleNamespace(target_name="测试", target_url=None, commit=True)
+        args = self.committed(target_name="测试", target_url=None, commit=True)
         record = Mock()
-        tool.run_import(Mock(), args, "问题", 1, record=record, verify_handoff=Mock())
+        self.with_confirmed_account(Mock(), args, "问题", 1, record=record, verify_handoff=Mock())
         dest.get_by_role.return_value.click.assert_called_once_with()
         reopen.assert_called_once()
         export.assert_called_once_with(reopen.return_value, 1)
@@ -103,7 +117,7 @@ class ImportTxtTests(unittest.TestCase):
     def test_styled_batch_keeps_baseline_before_one_submit(self, export, reopen, baseline, preview, editor, library):
         dest = editor.return_value
         dest.url = "https://www.markji.com/deck/editor/test"
-        args = SimpleNamespace(target_name="测试", target_url=None, commit=True)
+        args = self.committed(target_name="测试", target_url=None, commit=True)
         names = list(range(115)) + list(range(15))
         payload = "\n===\n".join(f"[P#H1#[T#B,!36b59d#术语 {name}]]\n---\n答案 {n}" for n, name in enumerate(names))
         export.return_value = tool.card_bodies(payload)
@@ -112,13 +126,13 @@ class ImportTxtTests(unittest.TestCase):
         trace.attach_mock(preview, "preview")
         click = dest.get_by_role.return_value.click
         trace.attach_mock(click, "click")
-        tool.run_import(Mock(), args, payload, 130, record=Mock(), verify_handoff=Mock())
+        self.with_confirmed_account(Mock(), args, payload, 130, record=Mock(), verify_handoff=Mock())
         self.assertEqual([entry[0] for entry in trace.mock_calls], ["baseline", "preview", "click"])
         preview.assert_called_once_with(dest, payload, 130)
         baseline.side_effect = ValueError("卡数不可读")
         click.reset_mock()
         with self.assertRaisesRegex(RuntimeError, "未点击导入"):
-            tool.run_import(Mock(), args, payload, 130, record=Mock(), verify_handoff=Mock())
+            self.with_confirmed_account(Mock(), args, payload, 130, record=Mock(), verify_handoff=Mock())
         click.assert_not_called()
 
     @patch.multiple(tool, library=Mock(), open_named_editor=Mock(), import_preview=Mock(),
@@ -128,10 +142,10 @@ class ImportTxtTests(unittest.TestCase):
         dest.url = "https://www.markji.com/deck/editor/test"
         baseline, check = Mock(), Mock()
         tool.open_editor.side_effect = [baseline, check]
-        args = SimpleNamespace(target_name="测试", target_url=None, commit=True)
+        args = self.committed(target_name="测试", target_url=None, commit=True)
         old, new = "同名\n---\n旧答案", "同名\n---\n新答案"
         tool.export_bodies.side_effect = [[old], [old, new]]
-        tool.run_import(Mock(), args, new, 1, record=Mock(), verify_handoff=Mock())
+        self.with_confirmed_account(Mock(), args, new, 1, record=Mock(), verify_handoff=Mock())
         baseline.close.assert_called_once_with()
         tool.import_preview.assert_called_once_with(dest, new, 1)
         dest.get_by_role.return_value.click.assert_called_once_with()
@@ -141,16 +155,16 @@ class ImportTxtTests(unittest.TestCase):
         tool.export_bodies.side_effect = [[new]]
         dest.get_by_role.return_value.click.reset_mock()
         with self.assertRaisesRegex(ValueError, "完全相同.*未点击导入"):
-            tool.run_import(Mock(), args, new, 1, record=Mock(), verify_handoff=Mock())
+            self.with_confirmed_account(Mock(), args, new, 1, record=Mock(), verify_handoff=Mock())
         dest.get_by_role.return_value.click.assert_not_called()
 
     @patch.multiple(tool, library=Mock(), named_folder=Mock(), library_row=Mock(),
                     create_target=Mock(), import_preview=Mock(), open_editor=Mock(), export_bodies=Mock())
     def test_create_guard_and_one_pass_readback(self):
-        args = SimpleNamespace(target_name="测试", target_url=None, commit=True, create_target=True)
+        args = self.committed(target_name="测试", target_url=None, commit=True, create_target=True)
         tool.named_folder.return_value = ("match", "folder")
         with self.assertRaisesRegex(ValueError, "已有同名牌组"):
-            tool.run_import(Mock(), args, "问题", 1, verify_handoff=Mock())
+            self.with_confirmed_account(Mock(), args, "问题", 1, verify_handoff=Mock())
         tool.create_target.assert_not_called()
         tool.named_folder.return_value = None
         tool.library_row.return_value.count.return_value = 0
@@ -161,7 +175,10 @@ class ImportTxtTests(unittest.TestCase):
         page.wait_for_url.side_effect = saved
         tool.export_bodies.return_value = ["问题"]
         ctx = Mock()
-        tool.run_import(ctx, args, "问题", 1, record=Mock(), verify_handoff=Mock())
+        guard = Mock(ctx=ctx)
+        tool.run_import(ctx, args, "问题", 1, record=Mock(), verify_handoff=Mock(), guard=guard)
+        self.assertEqual([call.args[0] for call in guard.before_write.call_args_list],
+                         ["新建目标前", "提交 TXT 前"])
         tool.create_target.assert_called_once()
         page.get_by_role.return_value.click.assert_called_once_with()
         tool.open_editor.assert_called_once_with(ctx, page.url, "测试")
@@ -178,14 +195,26 @@ class ImportTxtTests(unittest.TestCase):
     def test_account_change_after_preview_blocks_commit(self):
         dest = tool.open_named_editor.return_value
         dest.url = "https://www.markji.com/deck/editor/test"
-        args = SimpleNamespace(target_name="测试", target_url=None, commit=True)
-        guard = Mock()
+        args = self.committed(target_name="测试", target_url=None, commit=True)
+        ctx = Mock()
+        guard = Mock(ctx=ctx)
         guard.before_write.side_effect = RuntimeError("账号不匹配")
         with self.assertRaisesRegex(RuntimeError, "账号不匹配"):
-            tool.run_import(Mock(), args, "问题", 1, record=Mock(), guard=guard, verify_handoff=Mock())
+            tool.run_import(ctx, args, "问题", 1, record=Mock(), guard=guard, verify_handoff=Mock())
         tool.import_preview.assert_called_once_with(dest, "问题", 1)
         guard.before_write.assert_called_once_with("提交 TXT 前")
         dest.get_by_role.assert_not_called()
+        self.assertFalse(args.path.with_name("upload-attempt.json").exists())
+
+    @patch.object(tool, "library")
+    def test_missing_or_other_browser_approval_blocks_before_library_or_create(self, library):
+        ctx = Mock()
+        args = self.committed(target_name="测试", target_url=None, commit=True, create_target=True)
+        for guard in (None, Mock(ctx=Mock())):
+            with self.assertRaisesRegex(ValueError, "没有本次浏览器会话的账号确认"):
+                tool.run_import(ctx, args, "问题", 1, guard=guard, verify_handoff=Mock())
+        library.assert_not_called()
+        self.assertFalse(args.path.with_name("upload-attempt.json").exists())
 
     @unittest.skipUnless(importlib.util.find_spec("playwright"), "optional Playwright not installed")
     def test_browser_existing_empty_without_counter_submits_and_reads_back_once(self):
@@ -230,9 +259,9 @@ class ImportTxtTests(unittest.TestCase):
             try:
                 ctx = browser.new_context(accept_downloads=True, service_workers="block")
                 ctx.route("**/*", route)
-                args = SimpleNamespace(target_name="target", target_url=target, commit=True)
+                args = self.committed(target_name="target", target_url=target, commit=True)
                 handoff = Mock()
-                tool.run_import(ctx, args, payload, 1, record=events.append, verify_handoff=handoff)
+                self.with_confirmed_account(ctx, args, payload, 1, record=events.append, verify_handoff=handoff)
                 self.assertEqual(submitted, [payload])
                 self.assertEqual(exported, [1])  # Empty baseline needs no export; readback still does.
                 self.assertEqual(handoff.call_count, 2)
@@ -312,19 +341,19 @@ class ImportTxtTests(unittest.TestCase):
 
             ctx.route("**/*", route)
             try:
-                args = SimpleNamespace(target_name="target", target_url=None, create_target=True, commit=True)
-                tool.run_import(ctx, args, *prepared, record=events.append, verify_handoff=Mock())
+                args = self.committed(target_name="target", target_url=None, create_target=True, commit=True)
+                self.with_confirmed_account(ctx, args, *prepared, record=events.append, verify_handoff=Mock())
                 self.assertEqual(len(submitted), 1)
                 self.assertIn(SOLID_BADGE_QUESTION, submitted[0].splitlines())
                 self.assertEqual(tool.card_bodies(submitted[0]), tool.card_bodies(payload))
                 self.assertIn("有序正文 130/130 一致", events[-1])
-                args = SimpleNamespace(target_name="target", target_url=saved, commit=True)
+                args = self.committed(target_name="target", target_url=saved, commit=True)
                 additional = "术语 0\n---\n不同答案"
-                tool.run_import(ctx, args, additional, 1, record=events.append, verify_handoff=Mock())
+                self.with_confirmed_account(ctx, args, additional, 1, record=events.append, verify_handoff=Mock())
                 self.assertEqual(len(submitted), 2)
                 self.assertIn("130 → 131 张", events[-1])
                 with self.assertRaisesRegex(ValueError, "完全相同.*未点击导入"):
-                    tool.run_import(ctx, args, additional, 1, record=events.append, verify_handoff=Mock())
+                    self.with_confirmed_account(ctx, args, additional, 1, record=events.append, verify_handoff=Mock())
                 self.assertEqual(len(submitted), 2)
             finally:
                 browser.close()

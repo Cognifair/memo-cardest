@@ -254,6 +254,8 @@ el('unrelated').onclick = () => localStorage.setItem('wrong', '1');
             result = edit.apply(ctx, folder, batch, receipt, guard, record=lambda _: None)
             self.assertTrue(result["verified"], result)
             self.assertEqual(result["submission"], "confirmation_clicked")
+            from submission import inspect_attempt
+            self.assertEqual(inspect_attempt(folder / edit.ATTEMPT, batch.target["name"], True), "verified")
             before_retry = (folder / edit.ATTEMPT).read_bytes()
             with self.assertRaisesRegex(ValueError, "禁止重复提交"):
                 edit.apply(ctx, folder, batch, receipt, guard)

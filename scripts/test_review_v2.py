@@ -133,8 +133,27 @@ class V2Tests(TestCase):
             for row, obs in zip(second["queue"], mock["cards"]):
                 obs["media"] = [dict(m, observation="synthetic local figure", complete=True, readable=True,
                                      unambiguous=True) for m in row.get("media", [])]
-            cj.save(check.review, mock)
-            self.assertEqual(visual.main(check)[1], 0)
+            from visual_progress import run_with_visual_progress
+            with patch.dict(os.environ, DSH_SESSION_ID="review-test", MEMO_CARDEST_REGISTRY=str(batch / "tasks")):
+                def checkpoint(unit, count):
+                    before = set((batch / "scan").glob("*.json"))
+                    result, code = run_with_visual_progress(check, visual.main)
+                    record, = set((batch / "scan").glob("*.json")) - before
+                    event = gate.read(record)
+                    self.assertEqual((event["unit"], event["done"], event["total"]), (unit, count, 3))
+                    return result, code
+
+                cj.save(check.review, dict(mock, cards=mock["cards"][1:2]))
+                for _ in range(2):
+                    partial, code = checkpoint("visual_review", 1)
+                    self.assertEqual((code, partial["remaining"], partial["next_key"]), (3, 2, second["queue"][0]["key"]))
+                    self.assertNotIn("visual_receipt", partial)
+                saved, check.review = check.review, None
+                resume, _ = checkpoint("visual_review", 1)
+                self.assertEqual([c["card"] for c in resume["queue"]], [1, 3])
+                check.review = saved
+                cj.save(check.review, dict(mock, cards=mock["cards"][::2]))
+                self.assertEqual(checkpoint("visual_pass", 3)[1], 0)
 
             # Editing one card invalidates its verdict, even if the old review is supplied.
             edit("\n新的补充")
@@ -236,6 +255,32 @@ class V2Tests(TestCase):
             self.assertEqual((code, result["status"]), (2, "different"))
             self.assertFalse(gate.delivery_current(journal))
 
+    def test_cross_chunk_template_is_rejected_before_archiving(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            report, review = root / "report", root / "review"
+            report.write_bytes(b"{}")
+            binding = dict(schema=2, report_sha256=gate.file_sha(report),
+                           policy_sha256=ledger.fingerprint(ledger.policy()))
+            queue = []
+            for n in range(1, 290):
+                image = root / str(n)
+                image.write_bytes(str(n).encode())
+                digest = gate.file_sha(image)
+                queue.append(dict(key=str(n), card=n, fingerprint=digest, content_sha256=digest,
+                                  png_sha256=[digest], screenshot_paths=[str(image)], sides=["front"]))
+            def submit(rows):
+                data = synthetic_review(dict(review_binding=binding, queue=rows))
+                for card in data["cards"]:
+                    card["front"] = "词条" + str(card["card"]) + "：绿色单词位置正确，下面的蓝色例句与黑色的词义全部没有出现截断或遮挡"
+                cj.save(review, data)
+                ledger.review(root, binding, queue, review, report, write=True)
+            with self.assertRaises(ledger.IncompleteReview):
+                submit(queue[:3])
+            with self.assertRaisesRegex(visual.GateError, "套写"):
+                submit(queue[3:5])
+            self.assertEqual(ledger.pending(root, queue), queue[3:])
+
     def test_rebuild_660_no_loss_change_five_and_one_tail(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -260,7 +305,16 @@ class V2Tests(TestCase):
             q, archive, binding, report = project(set())
             self.assertEqual(len(ledger.pending(archive,q)), 660)
             review = batch / "input.json"
-            cj.save(review, synthetic_review(dict(review_binding=binding, queue=q)))
+            cj.save(review, synthetic_review(dict(review_binding=binding, queue=q[:289])))
+            with self.assertRaisesRegex(visual.GateError, "最多归档"):
+                ledger.review(archive, binding, q, review, report, write=True)
+            self.assertEqual(len(ledger.pending(archive, q)), 660)
+            for offset in range(0, 660, 10):
+                # Seed independent chunks of the same task to exercise rebuild/reuse.
+                group = q[offset:offset+10]
+                cj.save(review, synthetic_review(dict(review_binding=binding, queue=group)))
+                ledger.review(archive, binding, group, review, report, write=True)
+            cj.save(review, synthetic_review(dict(review_binding=binding, queue=[])))
             ledger.review(archive, binding, q, review, report, write=True)
             # Simulate losing the rebuildable directory without deleting the evidence.
             batch.rename(root / "retired")

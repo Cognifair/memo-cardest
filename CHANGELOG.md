@@ -2,6 +2,16 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v4.0.37 — 2026-12-25
+
+影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, references/card-delivery.md, references/batch-next.md, references/review-v2.md, references/txt/*, scripts/mc4.py, scripts/readback_gate.py, scripts/review_ledger.py, scripts/scan_progress.py, scripts/visual_progress.py, scripts/txt/*, tests, version.json)
+
+### 变更
+
+- G4 审核改为每批最多 10 张即 verify 归档；修稿后按变化/缺证据队列复审，不积压整批待验。
+- TXT 新建脚本与 APKG 上传先读取官网昵称和 UID，每次提交确认当前账号；账号未确认不写入。
+- 交付/批次入口、回读门禁与审核账本同步；预览、扫描进度和 TXT 导入/登录交接边界更新。
+- 保持未验、证据不足、账号不符不冒充通过；不改变既有制卡与写入契约。
 ## v4.0.32 — 2026-12-23
 
 影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, companion.json, references/, docs/, scripts/mc4.py, scripts/api_batch.py, scripts/txt_batch.py, scripts/check_updates.py, scripts/deliver.py, scripts/markji-preview/markji-preview.cjs, tests, version.json)

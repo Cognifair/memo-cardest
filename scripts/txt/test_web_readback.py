@@ -31,7 +31,7 @@ class WebReadbackTests(unittest.TestCase):
             self.assertTrue(plan["diagnostic_only"])
             self.assertEqual([row["key"] for row in plan["cards"]],["2"])
             before = [Card("a","chapter","A"), Card("b","chapter","B")]
-            data = SimpleNamespace(after=before)
+            data = SimpleNamespace(after=before, manifest_sha="fixture")
             result = compare_export(batch, data, before)
             self.assertTrue(result["verified"])
             self.assertFalse(Path(result["readback_receipt"]).with_name("exceptions.txt").exists())

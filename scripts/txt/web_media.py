@@ -10,7 +10,8 @@ from time import perf_counter
 from urllib.parse import urlparse
 from creator_handoff import file_sha, fingerprints, require_receipt, require_txt_receipt, sha
 from lint_txt import lint_text
-from login_handoff import AccountGuard, account_arg, browser_context
+from submission import Submission
+from login_handoff import account_arg, browser_context, confirm_import_account
 
 
 HOME_URL = "https://www.markji.com/decks"
@@ -270,8 +271,10 @@ def create_target(library_page, name):
     return page
 
 
-def upload_apkg(page, path, timeout, *, verify_handoff):
+def upload_apkg(page, path, timeout, *, verify_handoff, guard):
     # Select the file, then explicitly confirm the matching APKG dialog.
+    if guard is None or guard.ctx is not page.context:
+        raise ValueError("没有本次浏览器会话的账号确认，未上传中转 APKG。")
     verify_handoff()
     row = library_row(page, path.stem)
     ready = page.get_by_text("长按拖动可调整排序及分组", exact=True)
@@ -282,12 +285,14 @@ def upload_apkg(page, path, timeout, *, verify_handoff):
     with page.expect_file_chooser() as picker:
         page.get_by_role("menuitem", name=re.compile("导入 Anki 牌组")).click()
     verify_handoff()
+    guard.before_write("选择中转 APKG 前")
     try:
         picker.value.set_files(str(path))
         dialog = page.get_by_role("dialog").filter(
             has=page.get_by_text("导入 Anki 牌组", exact=True))
         dialog.get_by_text(path.name, exact=True).wait_for(timeout=15_000)
         verify_handoff()
+        guard.before_write("提交中转 APKG 前")
         dialog.get_by_role("button", name="导入", exact=True).click()
         return open_current_editor(page, path.stem, timeout)
     except Exception as exc:
@@ -455,13 +460,14 @@ def parse(argv=None):
     run.add_argument("--upload-timeout", type=int, default=300, help="每包处理等待秒数")
     run.add_argument("--fill-only", action="store_true", help="取中转标签并保存完整成品 TXT；不访问目标编辑器或提交")
     run.add_argument("--apkg-receipt", type=Path, help="本地媒体写前验收回执；--apkg 必填且必须 --fill-only")
+    run.add_argument("--batch", type=Path, help="最终提交批次目录，默认从成稿向上定位")
     run.add_argument("--final-txt", type=Path, help="上一阶段已回填、已逐卡验收的同一份成品 TXT")
     run.add_argument("--receipt", type=Path, help="--final-txt 对应的 txt-import 回执")
     run.add_argument("--commit", action="store_true", help="预览核对后真的提交一次，并独立回读")
-    run.add_argument("--handoff-account", type=account_arg, help="用临时 Chrome 手动登录，核对官网账号标识后继续")
+    run.add_argument("--handoff-account", type=account_arg, help="用临时 Chrome 手动登录，并额外核对账号标识；仍须确认本次账号")
     visibility = run.add_mutually_exclusive_group()
     visibility.add_argument("--show-browser", action="store_true", help="显示 Chrome 窗口（默认；兼容旧命令）")
-    visibility.add_argument("--headless", action="store_true", help="仅复用现有媒体并自动提交时允许后台运行")
+    visibility.add_argument("--headless", action="store_true", help=argparse.SUPPRESS)
     run.add_argument("--verify-range", help="已知新增卡的全牌组序号时，用 N-M 范围导出做独立回读")
     return parser.parse_args(argv)
 
@@ -473,7 +479,9 @@ def main(argv=None):
         print("已保存本地媒体预览稿；仅供验收，不可导入。")
         return
     if args.action == "run":
-        if args.handoff_account and (not (args.commit or args.apkg) or args.headless
+        if args.headless:
+            raise ValueError("官网脚本导入必须在可见 Chrome 中确认本次账号；请移除 --headless。")
+        if args.handoff_account and (not (args.commit or args.apkg)
                                      or any(arg == "--profile" or arg.startswith("--profile=")
                                             for arg in (sys.argv[1:] if argv is None else argv))):
             raise ValueError("--handoff-account 须用于已授权的可见上传或提交，不复用 --profile。")
@@ -483,13 +491,11 @@ def main(argv=None):
             raise ValueError("APKG 上传须先有 --apkg-receipt，并用 --fill-only 停在回填；不可同轮导入目标。")
         if args.commit and (not args.final_txt or not args.receipt):
             raise ValueError("--commit 必须绑定上一阶段已验收的 --final-txt 和 --receipt。")
-        if args.create_target and (not args.commit or args.headless):
+        if args.create_target and not args.commit:
             raise ValueError("--create-target 须在可见 Chrome 中与 --commit 一起使用。")
         if args.create_target and (not args.target_name.strip() or args.target_name.strip() != args.target_name
                                    or any(c in args.target_name for c in "\r\n")):
             raise ValueError("新建牌组名称不能为空、不能换行或带首尾空白。")
-        if args.headless and (args.apkg or not args.commit):
-            raise ValueError("--headless 仅用于复用现有媒体且带 --commit 的流程；APKG 上传或手动预览需要可见窗口。")
         if args.target_url:
             web_url(args.target_url, editor=True)
         web_url(args.library_url)
@@ -542,6 +548,7 @@ def main(argv=None):
 
         if args.commit:
             vetted_paste = verify_final()
+            attempt = Submission(args.final_txt, sha(final_raw), args.target_name, final["card_count"], args.batch)
 
         def recheck_final():
             if verify_final() != vetted_paste:
@@ -588,20 +595,24 @@ def main(argv=None):
         from playwright.sync_api import sync_playwright
     except ModuleNotFoundError as exc:
         raise RuntimeError("此路线需要当前 Python 环境的 Playwright，以及本机 Chrome。离线 TXT 命令不需要。") from exc
-    background = args.action == "run" and args.headless
     with sync_playwright() as p, ExitStack() as session:
         account = getattr(args, "handoff_account", None)
-        ctx = session.enter_context(browser_context(p, args.profile, expected_account=account, headless=background))
+        ctx = session.enter_context(browser_context(p, args.profile, expected_account=account))
         ctx.set_default_timeout(15_000)
         try:
             if args.action == "login":
                 library(ctx, HOME_URL)
                 input("检测到墨墨牌库登录。按 Enter 关闭浏览器并保留此登录状态。")
                 return
-            guard = AccountGuard(ctx, account, record) if account else None
-            if guard:
-                guard.wait_for_login()
-            lib = library(ctx, args.library_url, interactive=not background)
+            guard = None
+            if args.commit or files:
+                if args.commit:
+                    operation = "新建牌组并导入" if args.create_target else "导入已有牌组"
+                    scope = f"{operation}「{args.target_name}」 · {final['card_count']} 张卡"
+                else:
+                    scope = f"上传 {len(files)} 个中转 APKG · 最终目标「{args.target_name}」"
+                guard = confirm_import_account(ctx, scope, expected=account, record=record)
+            lib = library(ctx, args.library_url)
             mark("library")
             if args.fill_only:
                 dest = None
@@ -624,11 +635,10 @@ def main(argv=None):
                     new_text(dest_file, read_txt(args.exported_txt[i]))
                 else:
                     if files:
-                        if guard:
-                            guard.before_write("上传中转 APKG 前")
                         record(f"准备上传 {files[i].name}；中断后先检查官网，勿盲目重试。")
                         lib.bring_to_front()
-                        source = upload_apkg(lib, files[i], args.upload_timeout * 1000, verify_handoff=verify_apkg)
+                        source = upload_apkg(lib, files[i], args.upload_timeout * 1000,
+                                             verify_handoff=verify_apkg, guard=guard)
                         mark(f"apkg_{i+1}")
                     elif args.source_name:
                         source = open_named_editor(lib, args.source_name[i])
@@ -655,32 +665,52 @@ def main(argv=None):
                     if upper - lower + 1 != expected or upper > before + expected:
                         raise ValueError("回读范围须对应本批卡数，且不得超出预计总卡数。")
             if args.create_target:
-                if guard:
-                    guard.before_write("新建目标前")
                 recheck_final()
-                dest = create_target(lib, args.target_name)
+                guard.before_write("新建目标前")
+                attempt.mark("create_attempted")
+                try:
+                    dest = create_target(lib, args.target_name)
+                except Exception:
+                    attempt.mark("uncertain", operation="create")
+                    raise
+                attempt.mark("created")
                 mark("target_ready")
-            if not background:
-                dest.bring_to_front()
+            dest.bring_to_front()
             import_preview(dest, vetted_paste if args.commit else payload, expected)
             mark("preview")
             if args.commit:
-                if guard:
-                    guard.before_write("提交媒体 TXT 前")
                 recheck_final()
+                guard.before_write("提交媒体 TXT 前")
                 record(f"提交前已确认目标为 {args.target_name}（现有 {before} 张），预览 {expected} 张；仅提交一次。")
+                attempt.mark("attempted", before=before, editor=web_url(dest.url, editor=True).split("?")[0])
                 try:
                     dest.get_by_role("button", name="导入", exact=True).click()
                     dest.get_by_text("取消导入", exact=True).wait_for(state="hidden", timeout=25_000)
                     if args.create_target:
                         dest.wait_for_url(re.compile(r"^https://www\.markji\.com/deck/editor/(?!new$)[A-Za-z0-9_-]+$"))
                         web_url(dest.url, editor=True)
+                    attempt.mark("submitted", editor=web_url(dest.url, editor=True).split("?")[0])
                     mark("submitted")
-                    verify_submitted(ctx, dest.url, args.target_name, before, titles, record,
+                    check = verify_submitted(ctx, dest.url, args.target_name, before, titles, record,
                                      verify_range=args.verify_range,
                                      verify_path=args.run_dir / "verified-cards.txt", payload=payload,
                                      new_target=args.create_target)
+                    from web_readback import Export, txt_result, persist, missing_visual
+                    saved = args.run_dir / "verified-cards.txt"
+                    if not (range_match or args.create_target):
+                        export_txt(check, saved, selected_range=f"{before+1}-{before+expected}")
+                    after = Export(preview_text(read_txt(saved))[0])
+                    result, changes = txt_result([], after, Export(vetted_paste))
+                    if missing_visual(args.receipt, expected):
+                        result.update(verified=False, reason="insufficient_evidence")
+                    proof = persist(args.receipt, "txt", result, [list(after), after.chapters], changes,
+                                    fallback=attempt.path.parent)
+                    attempt.finish(proof, result["verified"])
+                    if not result["verified"]:
+                        raise ValueError("独立导出正文或章节不符")
                 except Exception as exc:
+                    if attempt.row["status"] not in ("verified", "different"):
+                        attempt.mark("uncertain", operation="import")
                     record("提交或回读未完全确认。不要重跑；先在目标牌组检查是否已产生卡片。")
                     raise RuntimeError("提交或回读结果不完整；未重试。") from exc
                 record(f"已回读确认本次导入 {expected} 张卡。")

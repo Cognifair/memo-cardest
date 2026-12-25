@@ -21,10 +21,10 @@ python -B scripts/txt/cli.py import-txt <新结果目录/filled.txt> --target-na
 ```
 
 1. **上传前。** `plan` 生成不可导入的本地投影，`MemoLocal_IMG_…` 映射到与 APKG 逐项核对过的本地图（交 Memo-Cardest `--media-manifest`）；音频检查资源和位置，线上播放另验。对照原材料逐卡实看，通过主技能 `deliver.py txt ... --purpose apkg --bind-input <模板TXT> --bind-input <APKG>` 交检查平台；多包按上传顺序重复绑定。取得本次中转上传确认后才执行。缺回执、模板/包变更或平台不可达，脚本不会唤起 Chrome 或上传。
-2. **只中转并回填。** `--apkg` 实际创建中转牌组，必须与 `--fill-only` 同用；不预览、建最终目标或提交 TXT。已有中转可用 `--source-url` 或 `--source-name` 取导出；已有 `--exported-txt` 加 `--fill-only` 可全离线回填。输出完整容器 `filled.txt`、日志和本次下载的原始导出。该阶段出现同名或结果不确定时先查牌库，若已有中转按地址续办；不要重传。
+2. **只中转并回填。** `--apkg` 实际创建中转牌组，必须与 `--fill-only` 同用；不预览、建最终目标或提交 TXT。上传前按 [CLI 契约](cli-contract.md#每次提交都确认当前账号)，从官网读取账号并回到对话等用户确认。已有中转可用 `--source-url` 或 `--source-name` 取导出；已有 `--exported-txt` 加 `--fill-only` 可全离线回填。输出完整容器 `filled.txt`、日志和本次下载的原始导出。该阶段出现同名或结果不确定时先查牌库，若已有中转按地址续办；不要重传。
 3. **回填后重新验收再导入。** 对实际生成的完整 `filled.txt` 跑 `validate`，逐卡复核真实标签与本地图，再用 `--purpose txt-import` 交同稿检查平台；确认最终导入后，手动由用户点、脚本由 `import-txt` 预览并核对完整回读正文。需要新建最终目标时另获授权，见 [CLI 契约](cli-contract.md#目标牌组选项)。
 
-兼容的 `web-media run` 官网预览不授权提交；`draft-web-paste.txt` 不是 Cardest 的已验收粘贴稿。复用现有中转时仍可用 `web-media run --commit --final-txt <上一轮filled.txt> --receipt <txt-import-handoff.json>`；本轮重新回填的字节必须与上一轮已验稿一致。此兼容模式仍按题面预检、去重、卡数及题面/媒体标签回读；需要完整正文回读或复杂标题用 `import-txt`。兼容模式可用 `--verify-range N-M` 核对已知精确范围；`--headless` 只用于此类已授权复用提交，不用来上传 APKG。提交或回读结果不明先只读核查，不重试。
+兼容的 `web-media run` 官网预览不授权提交；`draft-web-paste.txt` 不是 Cardest 的已验收粘贴稿。复用现有中转时仍可用 `web-media run --commit --final-txt <上一轮filled.txt> --receipt <txt-import-handoff.json>`；本轮重新回填的字节必须与上一轮已验稿一致，且也要把当前账号带回对话交用户确认，不支持 `--headless` 提交。此兼容模式仍按题面预检、去重、卡数及题面/媒体标签回读；需要完整正文回读或复杂标题用 `import-txt`。可用 `--verify-range N-M` 核对已知精确范围。提交或回读结果不明先只读核查，不重试。
 
 不猜 ID、不删中转牌组，不假定跨账号复用或删除后资源仍有效。切换登录会话用独立浏览器配置，由用户本人登录。
 

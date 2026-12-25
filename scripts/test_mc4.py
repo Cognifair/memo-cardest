@@ -59,6 +59,55 @@ class RouteTests(unittest.TestCase):
                                             evidence="one chapter", chapters=["第一章"]))
         self.route["plan_sha256"] = self.save("visual-plan.json", self.plan)
 
+    def test_interrupted_upload_and_proof_drift(self):
+        from txt.submission import Submission, file_hash
+        self.route.update(delivery="txt-script", target_name="目标")
+        self.save("delivery-route.json", self.route)
+        source = self.root / "final.txt"
+        source.write_bytes(b"example")
+        def begin():
+            return Submission(source, file_hash(source), "目标", 1)
+        first, second = begin(), begin()
+        first.mark("create_attempted")
+        with self.assertRaises(ValueError):
+            second.mark("attempted")
+        self.assertEqual(self.run_next(code=2)["stage"], "readback_only")
+        first.mark("created")
+        first.mark("attempted")
+        first.mark("submitted")
+        self.save("comparison.json", dict(route="txt", verified=True, count=1, matched=1))
+        first.finish(self.root / "comparison.json", True)
+        self.assertEqual(self.run_next()["stage"], "readback_verified")
+        source.write_bytes(b"modified")
+        self.assertEqual(self.run_next(code=2)["stage"], "readback_only")
+
+    def test_word_examples(self):
+        import check_txt_visual as visual
+        info = dict(count=2, items=[dict(card=1, english="First.", chinese="第一。"),
+                                    dict(card=1, english="Second.")])
+        self.route.update(kind="word", word_examples=info)
+        self.plan.update(kind="word", word_examples=info)
+        for delivery in ("openapi", "txt-script"):
+            self.route["delivery"] = delivery
+            self.assertEqual(self.run_next()["stage"], "example_choice")
+        def check(body):
+            examples = visual.verify_examples(self.plan, self.route)
+            visual.expected_body(["题", "---", "答" + body], self.plan["cards"][0],
+                                 dict(sourceLine=1, sourceLastLine=3), examples)
+        info.update(choice="auto", evidence="整项委托")
+        with self.assertRaises(visual.GateError):
+            check("First.第一。")
+        check("First.第一。[T#B#Second].")
+        info.update(choice="omit")
+        check("First.第一。")
+        with self.assertRaises(visual.GateError):
+            check("")
+        info.update(choice="translate")
+        with self.assertRaises(visual.GateError):
+            check("First.第一。Second.")
+        info["items"][1]["translation"] = "第二。"
+        check("First.第一。Second.第二。")
+
     def test_local_file_does_not_skip_s0_or_accept_plain_structure_as_delivery(self):
         self.assertEqual(self.run_next(save=False)["stage"], "route")
         self.route["sync"] = "needs_consent"

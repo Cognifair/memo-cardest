@@ -43,6 +43,17 @@ def nonblank(value):
     return isinstance(value, str) and bool(value.strip())
 
 
+def verify_examples(plan, route=None):
+    import word_examples
+    if route is not None and (route.get("kind") == "word" or "word_examples" in route or "word_examples" in plan):
+        need(plan.get("word_examples") == route.get("word_examples") and "word_examples" in plan,
+             "例句清单与来源盘点不符", 2)
+    try:
+        return word_examples.inventory(plan, len(plan["cards"]))
+    except ValueError as error:
+        raise GateError(str(error), 2) from error
+
+
 def entries(plan):
     cards = plan.get("cards")
     need(plan.get("schema") == 1 and isinstance(cards, list) and cards, "缺少生成前的卡片清单")
@@ -54,10 +65,11 @@ def entries(plan):
             anchors = card.get(side)
             need(isinstance(anchors, list) and (anchors or side == "back")
                  and all(nonblank(a) for a in anchors), f"清单第 {number} 张：{side} 缺少有效锚点")
+    verify_examples(plan)
     return cards
 
 
-def expected_body(lines, expected, actual):
+def expected_body(lines, expected, actual, examples=None):
     number = expected["card"]
     start, end = actual.get("sourceLine"), actual.get("sourceLastLine")
     need(type(start) is int and type(end) is int and 1 <= start <= end <= len(lines),
@@ -68,6 +80,12 @@ def expected_body(lines, expected, actual):
     need(len(dividers) == count, f"第 {number} 张：答案线与制作清单不一致", 2)
     sides = {"front": "\n".join(raw[:dividers[0]] if count else raw),
              "back": "\n".join(raw[dividers[0] + 1:]) if count else ""}
+    if examples:
+        import word_examples
+        try:
+            word_examples.check_back(examples.get(number, []), sides["back"])
+        except ValueError as error:
+            raise GateError(f"第 {number} 张：{error}", 2) from error
     for side, text in sides.items():
         cursor = 0
         for anchor in expected[side]:
@@ -165,6 +183,7 @@ def evidence_queue(report_path, txt, plan, required_width=None, *, include_clien
     need(shots.get("scope") == "all_cards" and shots.get("allCardsCaptured") is (not recover_incomplete)
          and shots.get("inputChanged") is False, "只接受覆盖整份 TXT 的 --gate --all 报告")
     cards = entries(plan)
+    examples = verify_examples(plan)
     client_checks, local_images = client_scope(report)
     need(all(type(c.get("card")) is int and 1 <= c["card"] <= len(cards)
              and c.get("side") in ("front", "back") for c in client_checks),
@@ -183,7 +202,7 @@ def evidence_queue(report_path, txt, plan, required_width=None, *, include_clien
         number = expected["card"]
         need(actual_card.get("card") == number and actual_card.get("chapter") == expected["chapter"],
              f"第 {number} 张：卡号、章节或顺序与制作清单不一致", 2)
-        src_start, src_end = expected_body(lines, expected, actual_card)
+        src_start, src_end = expected_body(lines, expected, actual_card, examples)
         need(src_start > last, f"第 {number} 张：原文范围交叠或乱序")
         last = src_end
         parts = record.get("segments")
@@ -417,8 +436,14 @@ def main(args):
                 ledger.archive_capture(root, binding, queue, report)
                 todo = ledger.pending(root, queue)
                 return {**result, "status": "awaiting_visual_review", "queue": todo,
-                        "total_cards": len(queue), "reused": len(queue) - len(todo)}, 3
-            seal = ledger.review(root, binding, queue, args.review.resolve(), report, write=True)
+                        "total_cards": len(queue), "reviewed_cards": len(queue) - len(todo), "reused": len(queue) - len(todo)}, 3
+            try:
+                seal = ledger.review(root, binding, queue, args.review.resolve(), report, write=True)
+            except ledger.IncompleteReview as exc:
+                # Report a checkpoint only after validating and storing the entire submission.
+                return dict(result, status="awaiting_visual_review", total_cards=len(queue),
+                            reviewed_cards=len(queue) - len(exc.missing), remaining=len(exc.missing),
+                            next_key=exc.missing[0]), 3
             result.update(visual_receipt=seal)
             if plan.get("diagnostic_only"):
                 return dict(result, status="diagnostic_reviewed", guarded_delivery=False,
@@ -470,7 +495,7 @@ def cli():
         code = exc.code if isinstance(exc, GateError) else 3
         result = dict(status="block" if code == 2 else "unverified", reason=str(exc))
     if result.get("status") in {"awaiting_visual_review", "pass"}:
-        action = ("AI 继续逐卡实看并 verify，不等用户验收，不交成品。" if code else
+        action = ("AI 继续逐卡实看，v2 每批最多 10 张，逐批提交 verify，未齐不交成品。" if code else
                   "继续按用途执行 deliver.py，把 final_message 发到聊天。仅通过 verify 不能交付或上传。")
         result = {"next_action": action, **result}
     print(json.dumps(result, ensure_ascii=True))

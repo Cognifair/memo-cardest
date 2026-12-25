@@ -38,7 +38,7 @@ python -B scripts/mc4.py next --batch "<批次目录>"
 
 每个 G4 阶段在相应目录（新建成品用批次根，Excel 用改稿目录，中转用模板目录）独立放 `visual-plan.json`、`shots/preview-*/report.json`、`review.json`。计划必须在生成该阶段稿件前独立建立。`--report` / `--review` 只指定当前阶段；必要时传 `--width`、`--media-manifest` 和 `--offline`。链接、视觉回执和写入授权不得在阶段之间互换。
 
-官网最终提交前记 `submission: attempted`，中断或不确定记 `uncertain`，已提交记 `submitted`。存在这些记录或 `upload-attempt.json` 时只进入 `readback_only`，不重新提交。用独立导出来核对实际结果，另报显示与播放状态。下一步命令不替代实际回读，不清除尝试记录。旧 `api_batch.py` / `txt_batch.py` 是兼容入口，新任务统一从 `mc4.py next` 进入。
+手动提交前记 `submission: attempted`，中断或不确定记 `uncertain`，已提交记 `submitted`。脚本路线不要手填 attempted，保留 none：普通 TXT、媒体最终导入、Excel 由程序在写入前独占登记 `upload-attempt.json`。建组也属于尝试。中断、回读不一致、材料或证据变化都进入 `readback_only`，禁止重传；完整匹配才到 `readback_verified`，仍需核对客户端与交接。用独立导出来核对实际结果，另报显示与播放状态。下一步命令不替代实际回读，不清除尝试记录。旧 `api_batch.py` / `txt_batch.py` 是兼容入口，新任务统一从 `mc4.py next` 进入。
 
 ## 三端核验
 

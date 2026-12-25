@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from uuid import uuid4
 
-from check_txt_visual import digest, need, nonblank, verify_card, verify_feedback
+from check_txt_visual import GateError, digest, need, nonblank, verify_card, verify_feedback
 
 
 def encode(value):
@@ -220,18 +220,45 @@ def pending(root, queue):
     return [r for r in queue if not latest(root, r)]
 
 
+class IncompleteReview(GateError):
+    def __init__(self, missing):
+        super().__init__(f"{missing[0]} 缺有效观察，不能放行")
+        self.missing = missing
+
+
+def check_patterns(observations):
+    """Flag repeated conclusions on distinct images; never infer a pass from text."""
+    groups = {}
+    for card in observations:
+        if card.get("verdict") != "pass":
+            continue
+        # Strip variable tokens and quoted answer spans, not the reviewer's findings.
+        def shape(text):
+            text = re.sub(r"[「『“][^」』”]*[」』”]", "@", text)
+            return re.sub(r"\s+", "", re.sub(r"[A-Za-z0-9_.-]+", "@", text))
+        fields = [card["front"], card["structure_observation"], *card["segments"]]
+        signature = tuple(map(shape, fields))
+        exact = tuple(fields + [card.get("back", ""), card["source_observation"]])
+        for pattern in (("exact", exact), ("shape", signature)):
+            if pattern[0] == "shape" and sum(map(len, signature)) < 32:
+                continue
+            group = groups.setdefault(pattern, {})
+            group[tuple(card["seen_png_sha256"])] = card["key"]
+            need(len(group) < 4, "多张不同截图的观察疑似套写，请逐张复核实际画面并更正记录：" +
+                 "、".join(group.values()), 2)
+
+
 def review(root, binding, queue, path, report, *, write):
     """Accept partial reviewer submissions. Failed observations survive a rebuild."""
-    submission = json.loads(path.read_text(encoding="utf-8-sig"))
+    raw = path.read_bytes()
+    submission = json.loads(raw.decode("utf-8-sig"))
     need(all(submission.get(k) == v for k, v in binding.items()), "回执版本、审核口径或取证绑定不匹配")
     verify_feedback(path, submission)
     feedback = [(path.parent / name).read_bytes() for name in submission["feedback"]]
     rows = {r["key"]: r for r in queue}
     submitted, failed = {}, []
     need(isinstance(submission["cards"], list), "缺逐卡记录")
-    if write:
-        index = archive_capture(root, binding, queue, report)
-        files = [store(root / "feedback", data) for data in feedback]
+    need(len(submission["cards"]) <= 10, "每次最多归档 10 张实际观察；逐批看图，不得拆分预填的通过记录", 2)
     for card in submission["cards"]:
         key = card["key"]
         need(key in rows and key not in submitted, "重复或未知的审核卡片")
@@ -249,7 +276,17 @@ def review(root, binding, queue, path, report, *, write):
         else:
             check_observation(card, row)
         submitted[key] = card
-        if write:
+    # Validate the whole batch before any write. Include earlier batches so splitting
+    # a generated form into smaller submissions does not hide a repeated pattern.
+    prior_records = {r["key"]: latest(root, r) for r in queue if r["key"] not in submitted}
+    if not failed or len(failed) != len(submitted):
+        check_patterns([*submitted.values(), *(json.loads(blob(root / "records", sha))["card"]
+                                               for sha in prior_records.values() if sha)])
+    if write:
+        index = archive_capture(root, binding, queue, report)
+        files = [store(root / "feedback", data) for data in feedback]
+        for key, card in submitted.items():
+            row = rows[key]
             obj = dict(card=card, index=index, feedback=files, binding=binding)
             sha = store(root / "records", encode(obj))
             folder = root / "observations" / row["fingerprint"][:24]
@@ -260,14 +297,22 @@ def review(root, binding, queue, path, report, *, write):
                 (folder / f"{stamp}-{sha}.json").touch(exist_ok=False)
     need(not failed, "视觉核验失败：" + ",".join(failed), 2)
     records = {}
+    missing = []
     for row in queue:
         if not write and row["key"] in submitted:
             continue
-        sha = latest(root, row)
-        need(sha, f"{row['key']} 缺有效观察，不能放行")
+        sha = latest(root, row) if row["key"] in submitted else prior_records[row["key"]]
+        if not sha:
+            missing.append(row["key"])
+            continue
         records[row["key"]] = dict(observation=sha, fingerprint=row["fingerprint"],
                                    content_sha256=row["content_sha256"], png_sha256=row["png_sha256"])
+    if missing:
+        raise IncompleteReview(missing)
     if write:
-        result = dict(**binding, index=index, records=records, review_sha256=digest(path.read_bytes()))
+        need(path.read_bytes() == raw, "审核记录在校验期间发生变化")
+        need(all(latest(root, r) == records[r["key"]]["observation"] for r in queue),
+             "审核存档在校验期间变化，重新核对当前队列")
+        result = dict(**binding, index=index, records=records, review_sha256=digest(raw))
         sha = store(root / "receipts", encode(result))
         return dict(root=str(root), sha256=sha, submitted=len(submitted), reused=len(queue)-len(submitted))

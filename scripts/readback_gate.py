@@ -138,7 +138,8 @@ def exception_review(args, scope, root, snapshots, plan_path):
     else:
         need(args.report and args.txt and args.txt.read_bytes() == data, "缺本次异常取证稿或内容过期", 2)
         args.command = "verify"
-    result, code = visual.main(args)
+    from visual_progress import run_with_visual_progress
+    result, code = run_with_visual_progress(args, visual.main)
     if code:
         result.update(evidence_txt=str(args.txt), visual_keys=scope["visual_keys"], guarded_delivery=False)
     return result, code
