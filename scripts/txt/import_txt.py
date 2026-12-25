@@ -10,7 +10,7 @@ from submission import Submission
 from web_readback import Export, missing_visual, persist, txt_result
 from creator_handoff import file_sha, require_txt_receipt, sha
 from lint_txt import lint_text
-from login_handoff import account_arg, browser_context, confirm_import_account
+from login_handoff import account_arg, batch_account, browser_context, confirm_import_account
 from web_media import (
     DEFAULT_PROFILE, HOME_URL, SLOT, card_bodies, count_pattern, create_target, export_txt,
     has_local_media, import_preview, library, library_row, named_folder, open_editor,
@@ -253,8 +253,10 @@ def main(argv=None):
         guard = None
         if args.commit:
             action = "新建牌组并导入" if args.create_target else "导入已有牌组"
+            binding = batch_account(args.path, args.batch, args.target_name,
+                                    None if args.handoff_account else args.profile)
             guard = confirm_import_account(ctx, f"{action}「{args.target_name}」 · {expected} 张卡",
-                                           expected=args.handoff_account, record=record)
+                                           expected=args.handoff_account, record=record, binding=binding)
         run_import(ctx, args, payload, expected, record=record, guard=guard,
                    verify_handoff=verify_handoff if args.commit else None)
 

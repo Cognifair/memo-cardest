@@ -1,14 +1,17 @@
-"""Markji browser login and per-run account approval; never handles credentials."""
+"""Markji browser login and batch account confirmation; never handles credentials."""
 from contextlib import contextmanager
 from dataclasses import dataclass
+from hashlib import sha256
 import json
+from pathlib import Path
+from submission import batch_root
 import os
 from queue import Empty, Queue
 import re
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
-from time import monotonic
+from time import monotonic, time
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -240,9 +243,72 @@ def sign_out(page, identity):
         )""", timeout=USER_TIMEOUT)
 
 
+def fingerprint(*values):
+    return sha256(json.dumps(values, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+class BatchAccount:
+    """Local identity pin, never a grant to upload, create or submit."""
+    lifetime = 24 * 60 * 60
+
+    def __init__(self, path, profile):
+        self.path = path
+        self.profile = profile
+        self.pin = None
+        self.fresh = False
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.pin = data["account"]
+            if not re.fullmatch("[0-9a-f]{64}", self.pin):
+                raise ValueError("本批账号记录损坏，停止写入。")
+            self.fresh = (profile is not None and profile == data["profile"]
+                          and 0 <= time() - data["confirmed_at"] < self.lifetime)
+
+    def matches(self, uid):
+        return self.pin is None or self.pin == fingerprint(self.path.stem, uid)
+
+    def save(self, uid):
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.pin = fingerprint(self.path.stem, uid)
+        self._write(time())
+
+    def invalidate(self):
+        self.fresh = False
+        if self.pin:
+            self._write(0)  # Keep the media owner's UID pinned across re-login.
+
+    def _write(self, timestamp):
+        tmp = self.path.with_suffix("." + uuid4().hex)
+        try:
+            tmp.write_text(json.dumps(dict(account=self.pin, profile=self.profile,
+                                           confirmed_at=timestamp)), encoding="utf-8")
+            tmp.replace(self.path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def batch_account(source, batch, target, profile):
+    root = batch_root(source, batch)
+    if root is None:
+        return None
+    route = json.loads((root / "delivery-route.json").read_text(encoding="utf-8-sig"))
+    if route.get("delivery") != "txt-script" or route.get("operation", "new") != "new":
+        return None
+    if route.get("target_name", target) != target:
+        raise ValueError("目标与本批路线不符，未开始写入。")
+    stat = root.stat()
+    key = fingerprint(os.path.normcase(str(root)), stat.st_dev, stat.st_ino,
+                      getattr(stat, "st_birthtime_ns", None), target)
+    local = Path(os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_DATA_HOME")
+                 or Path.home() / ".local" / "share")
+    scope = fingerprint(os.path.normcase(str(Path(profile).resolve()))) if profile else None
+    return BatchAccount(local / "Memo-TXT" / "batch-accounts" / (key + ".json"), scope)
+
+
 class ConfirmedImportAccount:
     """An in-process approval, valid only for this Chrome context and UID."""
-    def __init__(self, ctx, uid, record):
+    def __init__(self, ctx, uid, record, binding=None):
+        self.binding = binding
         self.ctx, self.uid, self.record = ctx, uid, record
 
     def before_write(self, stage):
@@ -252,6 +318,8 @@ class ConfirmedImportAccount:
             if page_state(page) != "account" or read_identity(page).uid != self.uid:
                 raise ValueError("已确认的 UID 不再匹配。")
         except Exception as exc:
+            if self.binding:
+                self.binding.invalidate()
             raise RuntimeError(f"{stage}：无法核对已确认的墨墨账号，已停止；未执行本步骤写入。") from exc
         finally:
             if page and not page.is_closed():
@@ -259,7 +327,7 @@ class ConfirmedImportAccount:
         self.record(f"{stage}：本次确认的墨墨 UID 复核一致。")
 
 
-def confirm_import_account(ctx, operation, *, expected=None, record=print):
+def confirm_import_account(ctx, operation, *, expected=None, record=print, binding=None):
     """Block until the user approves a live UID; rejection logs out before retrying."""
     page = None
     switching = False
@@ -270,6 +338,8 @@ def confirm_import_account(ctx, operation, *, expected=None, record=print):
             if switching and (current != "login" or not login_page(page.url)):
                 raise RuntimeError("未能验证旧会话退出，已停止；不会复用该会话导入。")
             if current == "login":
+                if binding:
+                    binding.invalidate()
                 if not login_page(page.url):
                     raise RuntimeError("未定位到墨墨官网登录页。")
                 page.bring_to_front()
@@ -282,12 +352,23 @@ def confirm_import_account(ctx, operation, *, expected=None, record=print):
                     raise RuntimeError("重新打开账号设置后仍未登录，已停止；没有开始导入。")
             identity = read_identity(page)
             matches = matches_expected(page, identity, expected)
+            if binding:
+                matches = matches and binding.matches(identity.uid)
+                if matches and binding.fresh and not expected and not switching:
+                    guard = ConfirmedImportAccount(ctx, identity.uid, record, binding)
+                    guard.before_write("本批账号静默复核")
+                    return guard
+                binding.invalidate()
+                if not matches:
+                    record("当前账号与本批或指定账号不一致；请切回原账号，不能跨账号使用中转资源。")
             record("等待用户在对话中确认本次账号；确认前不建组、不上传、不导入。")
             choice = ask_import_account(page, identity, operation, matches=matches)
             if choice == "confirm" and matches:
                 # Verify immediately as well as at each subsequent write boundary.
-                guard = ConfirmedImportAccount(ctx, identity.uid, record)
+                guard = ConfirmedImportAccount(ctx, identity.uid, record, binding)
                 guard.before_write("本次账号确认")
+                if binding:
+                    binding.save(identity.uid)
                 return guard
             if choice != "switch":
                 raise RuntimeError("账号未确认，已停止；没有开始导入。")
@@ -301,6 +382,8 @@ def confirm_import_account(ctx, operation, *, expected=None, record=print):
             page = None
             switching = True
     except Exception as exc:
+        if binding and binding.fresh:
+            binding.invalidate()
         if isinstance(exc, RuntimeError):
             raise
         raise RuntimeError("账号确认或重新登录未完成，已停止；没有开始导入。") from exc

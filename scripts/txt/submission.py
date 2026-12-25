@@ -11,13 +11,18 @@ def file_hash(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def batch_root(source, batch=None):
+    source = Path(source).resolve(strict=True)
+    home = next((p for p in source.parents if (p / "delivery-route.json").is_file()), None)
+    if batch and Path(batch).resolve(strict=True) != (home or source.parent):
+        raise ValueError("提交目录与原稿批次不符")
+    return home
+
+
 class Submission:
     def __init__(self, source, digest, target, count, batch=None):
         source = Path(source).resolve(strict=True)
-        home = next((p for p in source.parents if (p / "delivery-route.json").is_file()), None)
-        root = Path(batch).resolve(strict=True) if batch else home or source.parent
-        if root != (home or source.parent):
-            raise ValueError("提交目录与原稿批次不符")
+        root = batch_root(source, batch) or source.parent
         self.path = root / "upload-attempt.json"
         self.source = source
         self.row = dict(schema=2, kind="txt", id=uuid4().hex, batch=str(root), source=str(source),

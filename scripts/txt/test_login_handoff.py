@@ -2,7 +2,9 @@ from contextlib import redirect_stdout
 import importlib.util
 from io import StringIO
 import json
+from pathlib import Path
 from queue import Queue
+from tempfile import TemporaryDirectory
 import unittest
 from urllib.parse import urlsplit
 from unittest.mock import Mock, patch
@@ -45,6 +47,43 @@ def visible_account(uid, nickname="模拟账号"):
 
 
 class ImportAccountTests(unittest.TestCase):
+    def test_batch_scope_expiry_and_changed_uid(self):
+        with TemporaryDirectory() as temp, patch.dict(login.os.environ, LOCALAPPDATA=temp), \
+                patch.object(login, "open_account", return_value=Mock()), \
+                patch.object(login, "page_state", return_value="account"), \
+                patch.object(login, "read_identity", return_value=login.Account("12340001", "甲")) as read, \
+                patch.object(login, "ask_import_account", return_value="confirm") as ask:
+            def binding(folder="first", profile="normal"):
+                root = Path(temp) / folder
+                root.mkdir(exist_ok=True)
+                txt = root / "draft.txt"
+                txt.touch()
+                route = root / "delivery-route.json"
+                if not route.exists():
+                    self.assertIsNone(login.batch_account(txt, None, "deck", profile))
+                    route.write_text('{"delivery":"txt-script","target_name":"deck"}', encoding="utf8")
+                return login.batch_account(txt, root, "deck", profile)
+
+            def confirm():
+                return login.confirm_import_account(Mock(), "导入", record=Mock(), binding=binding())
+
+            confirm()
+            self.assertTrue(binding().fresh)
+            self.assertFalse(binding("second").fresh)
+            self.assertFalse(binding(profile="another").fresh)
+            self.assertFalse(binding(profile=None).fresh)
+            with patch.object(login, "time", return_value=login.time() + 86401):
+                confirm()
+            self.assertEqual(ask.call_count, 2)
+            read.return_value = login.Account("98760002", "乙")
+            with self.assertRaisesRegex(RuntimeError, "账号未确认"):
+                confirm()
+            self.assertFalse(ask.call_args.kwargs["matches"])
+            self.assertFalse(binding().fresh)
+            read.return_value = login.Account("12340001", "甲")
+            confirm()
+            self.assertEqual(ask.call_count, 4)
+
     def test_identity_requires_one_complete_uid_from_account_section(self):
         self.assertEqual(login.account_identity(visible_account("12340001")),
                          login.Account("12340001", "模拟账号"))

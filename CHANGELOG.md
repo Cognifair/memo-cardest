@@ -2,6 +2,16 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v4.1.0 — 2026-12-25
+
+影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, references/card-delivery.md, references/txt-workflow.md, references/txt/cli-contract.md, references/txt/web-media.md, scripts/txt/import_txt.py, scripts/txt/login_handoff.py, scripts/txt/submission.py, scripts/txt/web_media.py, tests, version.json)
+
+### 变更
+
+- TXT 脚本同批首次确认账号，后续静默复核 UID；中转上传与最终写入分阶段授权，新建目标并入最终导入。
+- 更新交付、TXT 工作流与官网媒体/登录交接边界；保留同批授权与未确认不写入。
+- 新增创建者交接与登录交接回归测试。
+
 ## v4.0.37 — 2026-12-25
 
 影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, references/card-delivery.md, references/batch-next.md, references/review-v2.md, references/txt/*, scripts/mc4.py, scripts/readback_gate.py, scripts/review_ledger.py, scripts/scan_progress.py, scripts/visual_progress.py, scripts/txt/*, tests, version.json)

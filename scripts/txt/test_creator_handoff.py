@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 
 import creator_handoff as gate
 import import_txt
+import login_handoff as login
 import web_media
 from test_import_txt import SOLID_BADGE_QUESTION
 from test_web_media import TEMPLATE, EXPORT
@@ -76,6 +77,51 @@ def preview(path, *, purpose, text, count, bindings):
 
 
 class CreatorHandoffTests(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "optional Playwright not installed")
+    def test_relay_then_create_and_import_share_only_the_account(self):
+        with TemporaryDirectory() as temp, redirect_stdout(StringIO()), \
+                patch.dict(login.os.environ, LOCALAPPDATA=temp), \
+                patch.object(login, "open_account", return_value=Mock()), \
+                patch.object(login, "page_state", return_value="account"), \
+                patch.object(login, "read_identity", return_value=login.Account("12340001", "甲")) as read, \
+                patch.object(login, "ask_import_account", return_value="confirm") as prompt, \
+                patch.object(web_media, "browser_context", return_value=nullcontext(Mock())), \
+                patch.object(web_media, "library"), \
+                patch.object(web_media, "upload_apkg", return_value=Mock(url="https://www.markji.com/deck/editor/source")), \
+                patch.object(web_media, "export_txt", side_effect=lambda _, p: p.write_bytes(EXPORT.encode())), \
+                patch.object(import_txt, "browser_context", return_value=nullcontext(Mock())), \
+                patch.object(import_txt, "run_import") as run:
+            root = Path(temp) / "batch"
+            (root / "media").mkdir(parents=True)
+            (root / "delivery-route.json").write_text(json.dumps(dict(
+                delivery="txt-script", operation="new", target_name="target")), encoding="utf8")
+            template, package = root / "media/template.txt", root / "p.apkg"
+            template.write_bytes(TEMPLATE.encode())
+            package.write_bytes(b"example")
+            receipt = root / "receipt.json"
+            with preview(receipt, purpose="apkg", text=web_media.apkg_projection(TEMPLATE, "target").encode(),
+                         count=2, bindings={"files": gate.fingerprints([template, package])}):
+                web_media.main(["run", "--apkg", str(package), "--template", str(template),
+                                "--target-name", "target", "--run-dir", str(root / "run"),
+                                "--fill-only", "--apkg-receipt", str(receipt)])
+            prompt.assert_called_once()
+            run.assert_not_called()
+            filled = root / "run/filled.txt"
+            paste = root / "web-paste.txt"
+            paste.write_bytes(import_txt.prepare(filled, "free", "target")[0].encode())
+            with preview(receipt, purpose="txt-import", text=filled.read_bytes(), count=2,
+                         bindings={"web_paste_sha256": gate.file_sha(paste)}):
+                import_txt.main([str(filled), "--target-name", "target", "--create-target",
+                                 "--commit", "--receipt", str(receipt)])
+            run.assert_called_once()
+            prompt.assert_called_once()
+            self.assertTrue(run.call_args.args[1].create_target)
+            guard = run.call_args.kwargs["guard"]
+            read.return_value = login.Account("45670002", "乙")
+            with self.assertRaisesRegex(RuntimeError, "未执行本步骤写入"):
+                guard.before_write("提交 TXT 前")
+            self.assertFalse(login.batch_account(filled, root, "target", web_media.DEFAULT_PROFILE).fresh)
+
     def test_tutorial_only_after_exact_live_handoff(self):
         import subprocess
         import sys

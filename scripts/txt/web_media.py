@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from creator_handoff import file_sha, fingerprints, require_receipt, require_txt_receipt, sha
 from lint_txt import lint_text
 from submission import Submission
-from login_handoff import account_arg, browser_context, confirm_import_account
+from login_handoff import account_arg, batch_account, browser_context, confirm_import_account
 
 
 HOME_URL = "https://www.markji.com/decks"
@@ -460,7 +460,7 @@ def parse(argv=None):
     run.add_argument("--upload-timeout", type=int, default=300, help="每包处理等待秒数")
     run.add_argument("--fill-only", action="store_true", help="取中转标签并保存完整成品 TXT；不访问目标编辑器或提交")
     run.add_argument("--apkg-receipt", type=Path, help="本地媒体写前验收回执；--apkg 必填且必须 --fill-only")
-    run.add_argument("--batch", type=Path, help="最终提交批次目录，默认从成稿向上定位")
+    run.add_argument("--batch", type=Path, help="批次目录，默认从中转模板或最终稿向上定位")
     run.add_argument("--final-txt", type=Path, help="上一阶段已回填、已逐卡验收的同一份成品 TXT")
     run.add_argument("--receipt", type=Path, help="--final-txt 对应的 txt-import 回执")
     run.add_argument("--commit", action="store_true", help="预览核对后真的提交一次，并独立回读")
@@ -611,7 +611,10 @@ def main(argv=None):
                     scope = f"{operation}「{args.target_name}」 · {final['card_count']} 张卡"
                 else:
                     scope = f"上传 {len(files)} 个中转 APKG · 最终目标「{args.target_name}」"
-                guard = confirm_import_account(ctx, scope, expected=account, record=record)
+                source = args.final_txt if args.commit else args.template
+                binding = batch_account(source, args.batch, args.target_name,
+                                        None if account else args.profile)
+                guard = confirm_import_account(ctx, scope, expected=account, record=record, binding=binding)
             lib = library(ctx, args.library_url)
             mark("library")
             if args.fill_only:

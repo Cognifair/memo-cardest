@@ -1,4 +1,4 @@
-# 墨卡大师 Memo-Cardest v4.0.37
+# 墨卡大师 Memo-Cardest v4.1.0
 
 **原样复制到新章节**：保留原卡，无需重复截图看图。确认范围及授权后，逐卡比对正文、媒体和章节归属，交付源卡与副本映射。改稿仍走 G4。见[纯复制流程](references/pure-copy.md)。
 
@@ -146,6 +146,8 @@ TXT、OpenAPI、官网 Excel 改卡和媒体中转共用一份 `delivery-route.j
 ### TXT 已内置
 
 只需要装 MC4。可以说「把这份材料做成 TXT，我自己导入」，也可以「只检查现有 TXT 的格式」。前者逐卡核验后交文件和检查平台，后者仅报告格式问题。独立的 Memo-TXT 技能已停用，统一使用 `$memo-cardest`。脚本入口是 `scripts/txt/cli.py`，原 `finalize` 只做结构校验。详见[按需参考](references/txt-workflow.md)。
+
+TXT 脚本导入时，同一批次、同一目标和浏览器配置下，账号确认有效期为 24 小时。上传中转包和最终导入分别授权，每次写入前自动核对官网 UID。需要新建牌组时，建组和最终导入一起确认。详见[同批账号确认](references/txt/cli-contract.md#同批账号确认)。
 
 只想建空牌组或改名时，见[官网牌组管理](references/web-deck-management.md)。先预检并核对目标，提交后另行回读名称。
 
