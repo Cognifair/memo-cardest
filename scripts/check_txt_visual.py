@@ -432,13 +432,17 @@ def main(args):
             binding.update(txt_sha256=txt_sha, plan_sha256=plan_sha, report_sha256=report_sha,
                            web_paste_sha256=paste_sha, **getattr(args, "extra_binding", {}))
             result.update(review_binding=binding, reviews_dir=str(root))
+            reused = {}
+            if phase == "prewrite" and not getattr(args, "visual_plan_override", None):
+                from capture_reuse import api_observations
+                reused = api_observations(args.plan, plan, txt, load(report)[0], queue)
             if args.command == "capture" or args.review is None:
                 ledger.archive_capture(root, binding, queue, report)
-                todo = ledger.pending(root, queue)
+                todo = ledger.pending(root, queue, reused)
                 return {**result, "status": "awaiting_visual_review", "queue": todo,
                         "total_cards": len(queue), "reviewed_cards": len(queue) - len(todo), "reused": len(queue) - len(todo)}, 3
             try:
-                seal = ledger.review(root, binding, queue, args.review.resolve(), report, write=True)
+                seal = ledger.review(root, binding, queue, args.review.resolve(), report, write=True, reused=reused)
             except ledger.IncompleteReview as exc:
                 # Report a checkpoint only after validating and storing the entire submission.
                 return dict(result, status="awaiting_visual_review", total_cards=len(queue),

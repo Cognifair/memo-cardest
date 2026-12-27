@@ -17,6 +17,7 @@ python -B scripts/mc4.py next --batch "<批次目录>"
 ## 读取结果
 
 - 读 `stage`、`missing` 和 `next.action`。`next.argv` 若存在，是建议的本地命令参数数组；核对本步前置条件后才执行。完成后仍查同一批次。退出码 2 或 `status: blocked` 表示需先处理冲突、异常或核对证据；0 表示成功得出下一步，不表示已交付。
+- `stage: route` 且有 `next.question` 时，是尚需核对的那一道 G0 问题（`header`、`id`、`question` 与 `options`）。确认本批答复确实缺失后逐字提问，等真实回答，不先问样式、目标牌组或分章。只有会员答复时不填 `delivery`。脚本只检查记录是否齐全，不能核实聊天中是谁说的，也不代替操作授权。
 - `delivery_ready` 仅针对普通 TXT 交接。`preview_ready`、`*_handoff_ready` 只表示对应平台可用。实际交链接、核对用户许可、试卡与写后验证按 [G4](card-delivery.md)；`write_authorization: not_checked` 永远不是写入许可。
 - 仅检查已有 TXT 结构或只问导入步骤用内置 `lint` / `guide`，不启动新批次。合并、删除、挪位、建空组和改名按[专用流程](task-routing.md)。
 
@@ -25,10 +26,10 @@ python -B scripts/mc4.py next --batch "<批次目录>"
 例：用户明确只要文件、已说明非专业版，S0 实际关闭：
 
 ```json
-{"sync":"off","delivery":"txt-file","operation":"new","member":"free","char_limit":1800}
+{"sync":"off","delivery":"txt-file","delivery_evidence":"这次只要本地 TXT","operation":"new","member":"free","char_limit":1800}
 ```
 
-逐步记录真实选择、范围及证据，不复制样例当确认，不存凭证。`sync` 记本批实际结果 `off / done / partial / busy / error`；`needs_consent` 先等选择。错误说明后可以做独立工作。`delivery` 只取 `openapi / txt-manual / txt-script / txt-file`，后者仅指不导入。`operation` 取 `new / edit`，原样复制另用 `copy`。每个独立批次一份记录，多批共用的预览或任务范围文件仍留原处。
+逐步记录真实选择、范围及证据，不复制样例当确认，不存凭证。`sync` 记本批实际结果 `off / done / partial / busy / error`；`needs_consent` 先等选择。错误说明后可以做独立工作。[G0](card-intake.md#g0) 只确认了会员时，可先保存 `member` 和对应的 `char_limit`，暂不填 `delivery`；续跑只问该会员对应的路线。`delivery` 只取 `openapi / txt-manual / txt-script / txt-file`；`txt-file` 不是默认值，必须同时有 `delivery_evidence`（用户明确只交文件的最短必要原话）。旧记录缺原话时，先查同批历史，查不到就请用户选，不删除或重生成已有稿件。`operation` 取 `new / edit`，原样复制另用 `copy`。每个独立批次一份记录，多批共用的预览或任务范围文件仍留原处。
 
 1. **新建 TXT**：按 [TXT 路线](txt-workflow.md) 补齐 `style`、`source_review`、`docs.tutuji`、`design_ref`、`txt_transport` 与建卡前的 `plan_sha256`。`chapter_plan.json` 与 `visual-plan.json` 放批次根。`plain` 读 `final.txt`，`apkg` 读回填稿。公式核对最终文件后记 `formula_checked_sha256`。
 2. **API 正文**：新批次先记 `source_review`、新建时的样式和章节计划、`docs.openapi` / `docs.tutuji` 实读日期和 `design_ref`。按 [API 批次](api-batch-entry.md) 使用原计划、冻结文件和 journal。已有冻结或台账按其真实进度续跑，不回退到重新建批；没有路线记录的历史 API 批次标 `legacy_route`，人工核对原始确认和证据，不能重签。既有 `--prewrite-report`、`--pilot-report`、`--preview-report`、`--visual-report`、`--visual-txt`、`--pilot-review-mode client` 仍有效。对新 API 媒体先按 [资产交接](creator-preview.md) 验收，回填后再走正文批次。

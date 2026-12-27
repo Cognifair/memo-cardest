@@ -21,7 +21,7 @@ class RouteTests(unittest.TestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         self.root = Path(work.name)
-        self.route = dict(sync="off", delivery="txt-file", member="free", char_limit=1800,
+        self.route = dict(sync="off", delivery="txt-file", delivery_evidence="我自己导", member="free", char_limit=1800,
                           style="designer", source_review="plain", design_ref="sample",
                           docs=dict(tutuji="2026-12-01"), txt_transport="plain")
         self.plan = dict(schema=1, cards=[dict(card=1, chapter="第一章", source_ref="1",
@@ -107,6 +107,76 @@ class RouteTests(unittest.TestCase):
             check("First.第一。Second.")
         info["items"][1]["translation"] = "第二。"
         check("First.第一。Second.第二。")
+
+    def test_route_setup_resumes_after_membership_without_reasking_it(self):
+        self.route = dict(sync="off")
+        first = self.run_next()
+        self.assertEqual(first["stage"], "route")
+        self.assertIn("先确认会员", first["next"]["action"])
+        question = first["next"]["question"]
+        self.assertEqual(question["question"], "您的墨墨记忆卡账号是专业版吗？")
+        self.assertEqual([item["label"] for item in question["options"]], ["是", "否"])
+        pro = ["墨墨官方途径（推荐）", "进入网站自动交付（卡片大于1000时推荐）",
+               "进入网站手动交付（卡片大于1000时推荐）"]
+        free = ["进入网站自动交付", "进入网站手动交付"]
+        for member, limit, labels in (("pro", 4500, pro), ("free", 1800, free)):
+            with self.subTest(member=member):
+                self.route = dict(sync="off", member=member, char_limit=limit)
+                row = self.run_next()
+                self.assertEqual(row["stage"], "route")
+                question = row["next"]["question"]
+                self.assertEqual((question["id"], question["header"], question["question"]),
+                                 ("delivery", "导入方式", "您想用哪种导入卡片的方式？"))
+                self.assertEqual([item["label"] for item in question["options"]], labels)
+                self.assertTrue(all(item["description"] for item in question["options"]))
+                self.assertIn("不重问会员", row["next"]["action"])
+                self.assertIn("不先问样式、牌组或分章", row["next"]["action"])
+                self.assertNotIn("只交文件记", row["next"]["action"])
+        self.route["sync"] = "needs_consent"
+        self.assertEqual(self.run_next()["stage"], "sync")
+
+    def test_file_only_default_cannot_skip_route_even_when_draft_exists(self):
+        self.route.update(member="pro", char_limit=4500)
+        self.plan_txt()
+        (self.root / "final.txt").write_bytes("牌组名称：test\n牌组简介：\n### 第一章\n题\n---\n答\n===\n".encode())
+        for evidence in (None, " ", True):
+            with self.subTest(evidence=evidence):
+                self.route["delivery_evidence"] = evidence
+                row = self.run_next("--offline")
+                self.assertEqual(row["stage"], "route")
+                self.assertEqual(row["next"]["question"]["id"], "delivery")
+                self.assertIn("不能把已有 TXT 当确认", row["next"]["action"])
+                self.assertNotIn("argv", row["next"])
+        self.route["delivery_evidence"] = "这次只要本地 TXT"
+        confirmed = self.run_next("--offline")
+        self.assertEqual(confirmed["stage"], "capture")
+        self.assertNotIn("question", confirmed["next"])
+
+    def test_route_setup_preserves_selected_route_and_checks_web_member_limit(self):
+        for delivery in ("txt-file", "txt-manual", "txt-script"):
+            with self.subTest(delivery=delivery):
+                self.route.update(delivery=delivery, member="free", char_limit=4500)
+                self.assertEqual(self.run_next()["stage"], "member")
+                self.route["char_limit"] = 1800
+                self.assertEqual(self.run_next()["stage"], "chapter_plan")
+                self.route.update(member="pro", char_limit=4500)
+                self.assertEqual(self.run_next()["stage"], "chapter_plan")
+        self.route = dict(sync="off", delivery="openapi")
+        self.assertEqual(self.run_next()["stage"], "source_review")
+
+    def test_pending_style_points_to_preview_before_question_without_reasking_known_style(self):
+        self.plan_txt()
+        for delivery, next_stage in (("txt-file", "compose"), ("openapi", "docs")):
+            with self.subTest(delivery=delivery):
+                self.route["delivery"] = delivery
+                self.route.pop("style", None)
+                row = self.run_next()
+                self.assertEqual(row["stage"], "style")
+                self.assertIn("先发可打开的模版库 HTML 预览，再问样式", row["next"]["action"])
+                for style in ("sample", "deck-first", "designer", "custom"):
+                    with self.subTest(style=style):
+                        self.route["style"] = style
+                        self.assertEqual(self.run_next()["stage"], next_stage)
 
     def test_local_file_does_not_skip_s0_or_accept_plain_structure_as_delivery(self):
         self.assertEqual(self.run_next(save=False)["stage"], "route")

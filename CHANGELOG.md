@@ -2,6 +2,16 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v4.1.7 — 2026-12-28
+
+影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, references/card-intake.md, references/api-workflow.md, references/card-delivery.md, references/review-v2.md, references/txt/*, scripts/mc4.py, scripts/api_batch.py, scripts/capture_reuse.py, scripts/deliver.py, scripts/readback_gate.py, scripts/review_ledger.py, scripts/txt/login_handoff.py, scripts/txt_batch.py, scripts/markji-preview/markji-preview.cjs, tests, version.json)
+
+### 变更
+
+- G0 路线顺序：做记忆卡且未选交付方式时，先确认会员，再单独问 import 选项；已选路线不重问，只交文件不问导入/不读凭证。
+- G1 样式选择先发模版库预览；实际导入且目标未定时，OpenAPI 只问牌组名称，仅网站导入提供新建牌组；切章确认后才生成。
+- G4 OpenAPI 普通新增沿用明确的本批导入任务，不另问批准建章/写卡；TXT 脚本仍先确认账号并分阶段授权。
+- 审核/回读/账号边界与回归测试同步更新；未验或账号未确认不写入。
 ## v4.1.0 — 2026-12-25
 
 影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, references/card-delivery.md, references/txt-workflow.md, references/txt/cli-contract.md, references/txt/web-media.md, scripts/txt/import_txt.py, scripts/txt/login_handoff.py, scripts/txt/submission.py, scripts/txt/web_media.py, tests, version.json)

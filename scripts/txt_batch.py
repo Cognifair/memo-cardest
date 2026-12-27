@@ -10,6 +10,7 @@ import check_chapter_plan
 import check_formulas
 import check_txt_visual as visual
 import review_ledger as ledger
+from delivery_route import missing_file_only_evidence
 from txt.card_limits import limits_for
 from txt.creator_handoff import require_txt_receipt, require_receipt, fingerprints, missing_visual
 from txt.lint_txt import lint_text
@@ -29,14 +30,14 @@ def inspect(args, route=None, *, relay=None):
 
     if route is None:
         if not route_path.is_file():
-            return step("route", "查 S0 结果与 G0 选择，保存同批 delivery-route.json；只交文件不问导入。")
+            return step("route", "按统一入口 mc4.py next 核对 S0 与 G0，未确认不默认交 TXT。")
         route, _ = visual.load(route_path)
     if route.get("delivery") == "openapi":
         return step("openapi", "回到 MC4 API 路线，批量正文用 mc4.py next。")
-    if route.get("delivery") not in ("txt-file", "txt-manual", "txt-script"):
-        return step("route", "核对本批交付范围。只交文件记 txt-file，不代选手动或脚本。")
     if not visual.nonblank(route.get("sync")) or route["sync"] in ("needs_consent", "pending", "unset"):
         return step("sync", "核对 S0 的实际结果。待选择时停在 S0；异常按主流程说明并留痕。")
+    if route.get("delivery") not in ("txt-file", "txt-manual", "txt-script") or missing_file_only_evidence(route):
+        return step("route", "回到 mc4.py next 处理 G0；未获明确答复不默认只交文件，也不代选手动或脚本。")
     member = route.get("member")
     if member not in ("free", "pro") or route.get("char_limit") != limits_for(member)["hard"]:
         return step("member", "沿用 G0 会员状态，核对 member 和 char_limit。")
@@ -53,7 +54,7 @@ def inspect(args, route=None, *, relay=None):
     if issues:
         return step("chapter_plan", "修正章节计划后再生成。", issues=issues)
     if route.get("style") not in ("sample", "deck-first", "custom", "designer", "toolbox", "single"):
-        return step("style", "核对样式来源；仅单张豁免提问，已明确的不重问。")
+        return step("style", "按 G1 核对样式；已明确不重问，单张免问。需要选择时，先发可打开的模版库 HTML 预览，再问样式。")
     if not visual.nonblank(route.get("source_review")):
         return step("source_review", "按 MC4 审材料，记录来源、适用的页序和图表盘点。")
     result["evidence"].append("g1_record_and_chapters")
@@ -75,7 +76,7 @@ def inspect(args, route=None, *, relay=None):
     if [k for k, _ in groupby(c["chapter"] for c in cards)] != names:
         return step("chapter_plan", "预期清单的章节或顺序与已确认方案不符。")
     if route["style"] == "single" and len(cards) != 1:
-        return step("style", "多卡不适用单张样式豁免。")
+        return step("style", "多卡不适用单张样式豁免。按 G1 先发可打开的模版库 HTML 预览，再问样式。")
     result["evidence"].append("g3_design_record_and_plan")
     transport = route.get("txt_transport")
     if transport not in ("plain", "apkg"):

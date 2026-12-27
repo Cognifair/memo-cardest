@@ -26,13 +26,13 @@ def prewrite(home, binding):
     return root, ref["sha256"], receipt
 
 
-def evidence_ok(root, record, row):
+def evidence_ok(root, record, row, indices=None):
     try:
         if (record["fingerprint"] != row["fingerprint"] or
                 record["png_sha256"] != row["png_sha256"] or
                 record["content_sha256"] != row["content_sha256"]):
             return False
-        return ledger.latest(root, row) == record["observation"]
+        return ledger.observation_matches(root, record, row, {} if indices is None else indices)
     except (KeyError, TypeError, OSError, ValueError):
         return False
 
@@ -87,7 +87,8 @@ def inspect(journal, *, pilot=False, snapshot_file=None):
     rows = {row["key"]: row for row in index["cards"]}
     need(index["inputChanged"] is False and len(rows) == total and list(rows) == list(items)
          and index["binding"]["report_sha256"] == receipt["report_sha256"], "写前索引不符", 2)
-    valid = {k for k in keys if evidence_ok(root, receipt["records"][k], rows[k])}
+    indices = {}
+    valid = {k for k in keys if evidence_ok(root, receipt["records"][k], rows[k], indices)}
     outcomes = classify(items, snaps, keys, valid)
     retry = [k for k, (_, cause) in outcomes.items() if cause in ("fresh_get", "identity", "stale_get", "unverified_get")]
     exceptions = [k for k, (kind, _) in outcomes.items() if kind != "matched" and k not in retry]

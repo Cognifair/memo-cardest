@@ -23,8 +23,8 @@ USER_TIMEOUT = 180_000
 CHAT_TIMEOUT = 600
 CHOICE_EVENT = "markji_account_confirmation_required"
 CHOICES = {
-    "1": "我确认这个账号是对的，开始导入",
-    "2": "这个账号不对，退出旧账号并打开新的登录页",
+    "1": "账号正确，开始导入",
+    "2": "账号错误，切换登录",
 }
 
 

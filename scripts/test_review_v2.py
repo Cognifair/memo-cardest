@@ -54,6 +54,7 @@ class V2Tests(TestCase):
                              width=375, member="pro", renderer=None, offline=True, jobs=2, media_manifest=None)
             before, _ = visual.main(args)
             self.assertEqual(before["capture_stats"]["rendered"], 2)
+            first_args = Namespace(**vars(args))
             args.txt, args.plan = home / "prewrite.txt", home / "prewrite-plan.json"
             args.output = batch / "prewrite-shots"
             after, _ = visual.main(args)
@@ -64,9 +65,22 @@ class V2Tests(TestCase):
             from capture_reuse import api_preview, recover_report
             projection = gate.read(args.plan)
             raw = args.txt.read_bytes()
+            # Images alone are not an observation. Once the preview is reviewed,
+            # only the changed card stays in the API review queue.
+            first_args.command, first_args.review = "verify", project / "local-review.json"
+            gate.save_new(first_args.review, synthetic_review(before))
+            self.assertEqual(visual.main(first_args)[1], 0)
+            verify_args = Namespace(**dict(vars(args), command="verify", review=None))
+            todo, _ = visual.main(verify_args)
+            self.assertEqual([r["card"] for r in todo["queue"]], [2])
+            self.assertEqual(todo["reused"], 1)
+            out = {}
+            api_batch.inspect(Namespace(batch=batch, offline=True, media_manifest=None, width=375), out)
+            self.assertEqual([r["card"] for r in out["review_queue"]], [2])
             cj.save(route, dict(delivery="openapi", target_deck={"id": "other"}))
             with self.assertRaisesRegex(visual.GateError, "牌组"):
                 api_preview(args.plan, projection, raw, 375)
+            self.assertEqual(len(visual.main(verify_args)[0]["queue"]), 2)
 
             # Simulate timeout in one worker. A partial report cannot pass ordinary verification.
             report = gate.read(args.report)
@@ -91,6 +105,87 @@ class V2Tests(TestCase):
             self.assertEqual(resumed["reused"], 0)
             self.assertFalse(gate.read(args.resume_report)["screenshots"]["allCardsCaptured"])
             self.assertTrue(gate.read(args.report)["screenshots"]["allCardsCaptured"])
+
+    @skipUnless(os.environ.get("MEMO_INCREMENTAL_E2E"), "requires Chrome and offline official renderer")
+    def test_same_directory_preview_reuses_all_observations_but_seals_api_binding(self):
+        from capture_reuse import api_observations
+        with TemporaryDirectory() as tmp:
+            batch = Path(tmp) / "task"
+            local = batch / "local-preview"
+            local.mkdir(parents=True)
+            plan, frozen, journal = setup(batch)
+            home = gate.stage(journal, plan, frozen)
+            cj.save(batch / "delivery-route.json", dict(delivery="openapi", target_name="旧路线只记牌组名"))
+            chapters = batch / "chapters.json"
+            chapter_map = dict(deck_id="demo-deck", chapters=[dict(id="demo-chapter", name="原章")])
+            cj.save(chapters, chapter_map)
+            task_id = gate.read(journal)["task_id"]
+            cj.save(batch / "chapter_plan.json", dict(task_id=task_id, chapters=[dict(name="原章")]))
+            cj.save(batch / "chapters-receipt.json", dict(schema=1, deck_id="demo-deck", planned_order=["原章"],
+                                                        created=chapter_map["chapters"], post_create_order=["原章"]))
+            preview_plan = local / "local-preview-plan.json"
+            first_plan = gate.read(plan)
+            first_plan["task_id"] = task_id
+            for card in first_plan["cards"]:
+                card["chapter"] = "原章"
+            cj.save(preview_plan, first_plan)
+            txt = local / "local-preview.txt"
+            txt.write_text("牌组名称：本地\n牌组简介：\n### 原章\n题1\n---\n答案\n===\n题2\n---\n答案\n===\n",
+                           encoding="utf-8")
+            args = Namespace(command="capture", txt=txt, plan=preview_plan, output=local / "shots",
+                             width=375, member="pro", renderer=None, offline=True, jobs=2, media_manifest=None)
+            before, _ = visual.main(args)
+            args.command, args.review = "verify", local / "review.json"
+            gate.save_new(args.review, synthetic_review(before))
+            passed, code = visual.main(args)
+            self.assertEqual(code, 0, passed)
+
+            args.command, args.review = "capture", None
+            args.txt, args.plan = home / "prewrite.txt", home / "prewrite-plan.json"
+            args.output = batch / "prewrite-shots"
+            after, _ = visual.main(args)
+            self.assertEqual(after["capture_stats"]["rendered_cards"], [])
+            self.assertEqual((after["capture_stats"]["reused"], after["reused"], after["queue"]), (2, 2, []))
+            raw, projection = args.txt.read_bytes(), gate.read(args.plan)
+            rows, *_ = visual.evidence_queue(args.report, raw, projection, 375)
+            root, _ = ledger.context(args.plan, projection, raw, args.report, rows)
+            report = gate.read(args.report)
+            report["screenshots"]["runtime"] = "changed"
+            self.assertEqual(api_observations(args.plan, projection, raw, report, rows), {})
+
+            # Only same-chapter mappings qualify, regardless of matching pixels.
+            cj.save(chapters, dict(chapter_map, chapters=[dict(id="demo-chapter", name="别章")]))
+            verify_args = Namespace(**dict(vars(args), command="verify", review=None))
+            self.assertEqual(len(visual.main(verify_args)[0]["queue"]), 2)
+            cj.save(chapters, chapter_map)
+            args.command, args.review = "verify", batch / "prewrite-review.json"
+            gate.save_new(args.review, synthetic_review(after))
+            result, code = visual.main(args)
+            self.assertEqual(code, 0, result)
+            seal = result["visual_receipt"]
+            self.assertEqual((seal["submitted"], seal["reused"]), (0, 2))
+            receipt = json.loads(ledger.blob(root / "receipts", seal["sha256"]))
+            self.assertEqual(receipt["plan_sha256"], gate.file_sha(args.plan))
+            self.assertNotEqual(receipt["plan_sha256"], before["plan_sha256"])
+            records = receipt["records"]
+            self.assertTrue(all(ref["reused_from"]["root"] == before["reviews_dir"] for ref in records.values()))
+            self.assertTrue(all(rb.evidence_ok(root, records[row["key"]], row) for row in rows))
+            out = {}
+            api_batch.inspect(Namespace(batch=batch, offline=True, media_manifest=None, width=375), out)
+            self.assertEqual((out["stage"], out["reused"], out["eligible_planned_keys"]), ("prewrite_handoff", 2, []))
+
+            # Missing original observation invalidates only that card. A rejected
+            # current observation must also never fall back to an old pass.
+            ref = records[rows[0]["key"]]
+            (Path(ref["reused_from"]["root"]) / "records" / ref["observation"]).unlink()
+            self.assertFalse(rb.evidence_ok(root, ref, rows[0]))
+            self.assertEqual([r["card"] for r in visual.main(verify_args)[0]["queue"]], [1])
+            rejected = synthetic_review(dict(after, queue=[rows[1]]))
+            rejected["cards"][0].update(verdict="fail", cause="unknown", issues=["需复核"])
+            args.review = batch / "rejected.json"
+            gate.save_new(args.review, rejected)
+            self.assertNotEqual(visual.main(args)[1], 0)
+            self.assertEqual([r["card"] for r in visual.main(verify_args)[0]["queue"]], [1, 2])
 
     @skipUnless(os.environ.get("MEMO_INCREMENTAL_E2E"), "requires Chrome and offline official renderer")
     def test_capture_delta_is_independent_of_review_delta(self):

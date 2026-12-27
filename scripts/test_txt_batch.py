@@ -14,7 +14,7 @@ class TxtBatchTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.args = Namespace(batch=self.root, txt=None, review=None, report=None, width=None)
-        self.route = dict(sync="off", delivery="txt-file", member="free", char_limit=1800,
+        self.route = dict(sync="off", delivery="txt-file", delivery_evidence="我自己导", member="free", char_limit=1800,
                           style="designer", source_review="plain text, no diagrams",
                           design_ref="word.md", docs={"tutuji": "2026-12-01"}, txt_transport="plain")
         self.chapters = dict(task_id="example", source_material="lesson", split_mode="explicit",
@@ -67,3 +67,7 @@ class TxtBatchTests(unittest.TestCase):
         self.assertEqual(self.step(), "apkg")
         self.route["delivery"] = "openapi"
         self.assertEqual(self.step(), "openapi")
+
+    def test_file_only_without_explicit_answer_stays_at_route(self):
+        self.route.pop("delivery_evidence")
+        self.assertEqual(self.step(), "route")

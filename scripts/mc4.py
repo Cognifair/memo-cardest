@@ -7,6 +7,7 @@ from zipfile import BadZipFile
 
 import api_batch
 import check_txt_visual as visual
+from delivery_route import missing_file_only_evidence, route_question
 
 
 def step(stage, action, *, blocked=False, **extra):
@@ -21,6 +22,16 @@ def normalize(row):
     result = step(stage, action, **data)
     if argv:
         result["next"]["argv"] = argv
+    return result
+
+
+def pending_route(route):
+    member = route.get("member")
+    reason = "仅交文件没有用户明确答复的记录；核对同批原话，不能把已有 TXT 当确认。" if missing_file_only_evidence(route) else ""
+    action = ("按 G0 核对本批已有明确答复；会员未知时，先确认会员。" if member not in ("pro", "free") else
+              "按 G0 核对本批已有明确答复；未选导入方式时只发这道问题，不重问会员。")
+    result = step("route", reason + action + "逐字展示 next.question 并等回复，不先问样式、牌组或分章，不默认交 TXT。")
+    result["next"]["question"] = route_question(member)
     return result
 
 
@@ -58,11 +69,14 @@ def next_step(args, startup=None):
         return step("readback_only", "已有提交痕迹或结果不明。只读独立导出核对整批、身份、顺序和正文；禁止重传。", blocked=True, submission=state)
     if not route_sha and not api:
         if startup is not None:
-            return step("route", "按 G0 保存 delivery-route.json，sync 沿用本次 S0 结果；不猜路线或授权。")
+            return pending_route(route)
         return step("route", "正式开工用 next --startup 自动核对 S0，再按 G0 保存 delivery-route.json；不猜路线或授权。")
     sync_pending = bool(route_sha) and route.get("sync") not in ("done", "off", "busy", "error", "partial")
     if sync_pending and not api:
         return step("sync", "先核对 S0 实际结果；needs_consent 待用户选择，异常按系列同步说明处理。")
+    if not api and (delivery not in ("openapi", "txt-file", "txt-manual", "txt-script")
+                    or missing_file_only_evidence(route)):
+        return pending_route(route)
     if not api and route.get("operation", "new") == "new":
         from word_examples import inventory
         try:
@@ -89,7 +103,7 @@ def next_step(args, startup=None):
                 if not path.is_file() or check_chapter_plan.validate(visual.load(path)[0]):
                     return step("chapter_plan", "核对切法和 chapter_plan.json，未确认不能批量生成。")
                 if route.get("style") not in ("sample", "deck-first", "designer", "toolbox", "custom", "single"):
-                    return step("style", "核对样式来源，仅一张豁免提问。")
+                    return step("style", "按 G1 核对样式；已明确不重问，单张免问。需要选择时，先发可打开的模版库 HTML 预览，再问样式。")
             try:
                 for key in ("openapi", "tutuji"):
                     date.fromisoformat(route.get("docs", {}).get(key, ""))
@@ -104,7 +118,7 @@ def next_step(args, startup=None):
                 return step("sync", "保留原台账并核对 S0，不重建批次或重发。", resume_stage=result["stage"])
             result["sync_pending"] = True
         result.update(route="openapi", legacy_route=not route_sha)
-    elif delivery in ("txt-file", "txt-manual", "txt-script"):
+    else:
         if ((excel and route.get("operation", "new") != "edit")
                 or (route.get("operation") == "edit" and (base / "final.txt").exists())):
             return step("route_conflict", "新建稿与 Excel 原位修改的范围冲突。核对原批次和卡 ID，不切换路线。", blocked=True)
@@ -118,8 +132,6 @@ def next_step(args, startup=None):
         import web_batch
         result = normalize(web_batch.inspect(args, route))
         result.update(route=delivery, operation=route.get("operation", "new"))
-    else:
-        return step("route", "按 G0 核对路线；只交文件记 txt-file。只说 TXT 且要导入时仍需确认手动或脚本。")
     if (visual.digest(record.read_bytes()) if record.exists() else None) != route_sha:
         raise ValueError("检查中批次路线发生变化，请重新运行。")
     return result

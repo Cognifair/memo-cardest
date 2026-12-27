@@ -45,11 +45,12 @@ class StartupTests(unittest.TestCase):
             sync.main(["sync-consent", "off"])
         code, row = self.call(argv)
         self.assertEqual((code, row["stage"], row["s0"]["status"]), (0, "route", "off"))
+        self.assertEqual(row["next"]["question"]["id"], "membership")
         self.assertFalse(row["read_only"])
         second = self.root / "another"
         second.mkdir()
         route = second / "delivery-route.json"
-        raw = b'{"delivery":"txt-file","sync":"pending"}'
+        raw = json.dumps({"delivery": "txt-file", "delivery_evidence": "我自己导", "sync": "pending"}).encode()
         route.write_bytes(raw)
         code, row = self.call(["next", "--batch", str(second), "--startup", "--task-dir", str(self.root)])
         self.assertTrue(row["s0"]["task_reused"])

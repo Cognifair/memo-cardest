@@ -233,19 +233,25 @@ def inspect(args, out):
                                 report_sha256=report_sha, web_paste_sha256=paste_sha)
             if v2:
                 import review_ledger as ledger_reviews
+                from capture_reuse import api_observations
                 store, fields = ledger_reviews.context(prewrite_plan, projection, raw, report, queue)
                 review_basis.update(fields)
-                todo = ledger_reviews.pending(store, queue)
+                reused = api_observations(prewrite_plan, projection, raw, gate.read(report), queue)
+                todo = ledger_reviews.pending(store, queue, reused)
                 out.update(review_report=str(report), reviews_dir=str(store), review_queue=todo,
                            reused=len(queue) - len(todo), review_binding=review_basis)
             else:
                 out.update(review_report=str(report), review_queue=queue, review_binding=review_basis)
             if not review.is_file():
+                if v2 and not todo:
+                    return step("prewrite_review", ["prewrite-review.json"],
+                                "本批无待审卡。用当前 review_binding 和空 cards、空 feedback、"
+                                "self_errors_found: false 保存 prewrite-review.json 后继续；不重新看图。")
                 return step("prewrite_review", ["prewrite-review.json"],
                             "按 review_queue 对照来源，实看待审卡的全部分段，v2 每批最多 10 张即 verify 归档。不要重截整批或等待用户代验。")
             if v2:
                 try:
-                    ledger_reviews.review(store, review_basis, queue, review, report, write=False)
+                    ledger_reviews.review(store, review_basis, queue, review, report, write=False, reused=reused)
                 except ledger_reviews.IncompleteReview:
                     return step("prewrite_review", ["prewrite-review.json"],
                                 "按 review_queue 继续实看，每批最多 10 张，立即 verify 归档。")
@@ -254,14 +260,14 @@ def inspect(args, out):
                                          report_sha, paste_sha)
             media_args = ("--media-manifest", args.media_manifest.resolve()) if args.media_manifest else ()
             return step("prewrite_handoff", ["current_creator_preview"],
-                        "启动全批待写检查平台，把链接交给用户，再确认上传/写入；未交前不试写。",
+                        "启动全批待写检查平台，先发链接。核对本批原任务的写入范围；已明确委托普通新增不另问批准，未交接不试写。",
                         command("deliver.py", "api-prewrite", *gate_args, "--report", report, "--review", review,
                                 "--width", args.width, *media_args))
         out["prewrite_preview_url"] = handoff["preview_url"]
         out["required_message"] = f"[打开检查平台]({handoff['preview_url']})"
         out["eligible_planned_keys"] = planned
-        return step("expand" if released else "pilot_write", ["explicit_write_authorization"],
-                    "核对当前稿链接已发到聊天；漏发先补发，勿等用户验收。仅对已授权的 planned 键用 UploadTask 写入并独立 GET。")
+        return step("expand" if released else "pilot_write", ["check_task_write_scope"],
+                    "核对当前稿链接和本批原任务；漏发先补发，勿等用户验收。普通新增已明确委托时不再问批准，仅对已授权的 planned 键用 UploadTask 写入并独立 GET。")
     if not released and requested == "client":
         out["checking"] = "client_pilot"
         if not native.is_file():

@@ -98,22 +98,7 @@ const bundled=path.basename(__dirname)==='markji-preview';
 const base=process.env.MARKJI_PREVIEW_CACHE?path.resolve(process.env.MARKJI_PREVIEW_CACHE):
  bundled?path.join(process.env.LOCALAPPDATA||process.env.XDG_CACHE_HOME||path.join(os.homedir(),'.cache'),'MemoCardest','markji-preview'):
  path.join(__dirname,'..','work','preview-runs');
-const logoPath=path.join(base,'markji-logo.png');
-const validLogo=bytes=>bytes?.length>=24&&bytes.length<=256*1024&&
- bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a';
-async function refreshLogo(job){
- try{
-  const response=await fetch(website+'/assets/images/markji-logo.png',{
-   signal:AbortSignal.timeout(4500),redirect:'error',
-  });
-  if(!response.ok)throw Error('HTTP '+response.status);
-  const bytes=Buffer.from(await response.arrayBuffer());
-  if(!validLogo(bytes))throw Error('无效的 PNG');
-  const staged=path.join(job,'markji-logo.png');
-  await fs.writeFile(staged,bytes);
-  await fs.rename(staged,logoPath);
- }catch(e){console.error('官网 Logo 未刷新，继续使用本机已有缓存：'+e.message)}
-}
+const logo=Buffer.from('PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1NzgiIGhlaWdodD0iNDYyIiB2aWV3Qm94PSIzMzggMzg0IDU3OCA0NjIiPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJncmVlbiI+PHN0b3Agc3RvcC1jb2xvcj0iIzgxQzJBQiIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzQ1Qzc5NyIvPjwvbGluZWFyR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9InllbGxvdyI+PHN0b3Agc3RvcC1jb2xvcj0iI0U5OUQyNyIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI0Y1QTkwNSIvPjwvbGluZWFyR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9Im9yYW5nZSI+PHN0b3Agc3RvcC1jb2xvcj0iI0RDNjYzRSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI0VCNUMyRCIvPjwvbGluZWFyR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxwYXRoIGZpbGw9InVybCgjZ3JlZW4pIiBkPSJNNDk5LjYgNTgwLjIgMzYzIDQ3OC40QzMyNSA0NTAgMzQzIDM4NS4zIDM5NiAzODUuM1E0MTUgMzg1LjMgNDI4LjIgMzk1LjNMNTgyLjEgNTA5IDU2MiA1NDhaIi8+CiAgPHBhdGggZmlsbD0idXJsKCNvcmFuZ2UpIiBkPSJNNDcwLjggNjYwLjMgMzU5LjQgNzQ4LjZDMzI1IDc3NiAzMzYuMyA4MzIuNiAzODAuNyA4NDIuNFE0MDYgODQ4IDQyNi4xIDgzMi4zTDU1Ny4xIDcyOS42IDU0MCA2ODJaIi8+CiAgPHBhdGggZmlsbD0idXJsKCN5ZWxsb3cpIiBkPSJNNDk5LjYgNTgwLjIgNTgyLjEgNTA5IDY0NC40IDU1NUM2NzguNSA1ODAuMiA2NzguNyA2MjkgNjQ2IDY1Ni41TDU1Ny4xIDcyOS42IDQ3MC44IDY2MC4zIDUzNi44IDYwOFoiLz4KICA8cGF0aCBmaWxsPSJ1cmwoI29yYW5nZSkiIGQ9Ik02NDkgNzQxLjdIODY5QzkyOSA3NDEuNyA5MjkuNSA4MzguOCA4NjUuNSA4MzguOEg2NDYuN0M1ODMgODM4LjggNTkxLjUgNzQxLjcgNjQ5IDc0MS43WiIvPgo8L3N2Zz4=','base64');
 async function retireScratch(job,parent,created){
  if(path.dirname(job)!==parent||!/^run-[a-zA-Z0-9]{6}$/.test(path.basename(job)))
   throw Error('临时目录不在预期范围');
@@ -325,11 +310,11 @@ article{min-width:0;flex:1;background:#fff;border:1px solid #eee;border-radius:5
  .live-preview:not(.evidence) .preview-pane{min-height:0;overflow-y:auto;overscroll-behavior-y:contain;padding-bottom:120px}
 }
 `;
-function browserCode(raw,meta,focus=0,official=false,scroll=0,fullCard=false,mediaEntries=[],cardWidth=null,interactive=false,hasLogo=false){
+function browserCode(raw,meta,focus=0,official=false,scroll=0,fullCard=false,mediaEntries=[],cardWidth=null,interactive=false){
  return `const brand=document.createElement('div');
 brand.className='brand';
-if(${hasLogo}){const logo=document.createElement('img');logo.src='/markji-logo.png';logo.alt='墨墨记忆卡';brand.append(logo)}
-brand.append('Memo Cardest 检查平台');document.querySelector('.import-header').prepend(brand);
+const brandIcon=document.createElement('img');brandIcon.src='/mc4-logo.svg';brandIcon.alt='';brand.append(brandIcon);
+brand.append('检查平台');document.querySelector('.import-header').prepend(brand);
 const {${meta.parser.name}:parse}=await import('/b/${meta.parser.file}');
 const {offlineKatex:katex,OfflineEquation}=await import('/b/${meta.renderer}');
 const fullCard=${fullCard};
@@ -800,7 +785,7 @@ function page(demoMode,live){
   '<a href="https://moka-master.app.workbuddy.host/?sharecode=ZYHGDS4GEB" target="_blank" rel="noopener noreferrer">墨卡大师 网页</a>'+
   '<a href="https://github.com/Cognifair/memo-cardest" target="_blank" rel="noopener noreferrer">墨卡大师 Github</a>'+
   '<span class="preview-link-status" role="status" hidden></span></nav>';
- return `<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ${live?"'self'":"'none'"}; object-src 'none'"><title>墨墨本地验卡</title><style>${css}</style><body${demoMode?' data-demo="1"':''}><header class="import-header"><div class="modes" role="group" aria-label="编辑视图"><button data-mode="simple" aria-pressed="true">简单</button><button data-mode="professional" aria-pressed="false">专业</button></div></header><div class="workspace"><section class="source-pane"><div class="pane-title"><span>将内容粘贴到文本框中，调整文本格式生成多张卡片</span><details><summary>使用帮助</summary><div class="help-text">### 章节名<br>=== 分割卡片<br>--- 分隔正反面<br>内容仅在本地预览。</div></details></div><div class="bulk-import-editor"><pre class="gutter" aria-hidden="true"></pre><textarea aria-label="TXT 源文" spellcheck="false" placeholder="###章节名&#10;内容 1&#10;---&#10;答案 1&#10;===&#10;内容 2&#10;---&#10;答案 2"></textarea></div>${live?links:''}</section><section class="preview-pane"><h1 class="pane-title">卡片预览 <span id="status" role="status" class="muted">正在启动…</span></h1><main aria-label="卡片预览列表"></main></section></div><script type=module src="/app.mjs"></script></body></html>`;
+ return `<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ${live?"'self'":"'none'"}; object-src 'none'"><title>检查平台</title><style>${css}</style><body${demoMode?' data-demo="1"':''}><header class="import-header"><div class="modes" role="group" aria-label="编辑视图"><button data-mode="simple" aria-pressed="true">简单</button><button data-mode="professional" aria-pressed="false">专业</button></div></header><div class="workspace"><section class="source-pane"><div class="pane-title"><span>将内容粘贴到文本框中，调整文本格式生成多张卡片</span><details><summary>使用帮助</summary><div class="help-text">### 章节名<br>=== 分割卡片<br>--- 分隔正反面<br>内容仅在本地预览。</div></details></div><div class="bulk-import-editor"><pre class="gutter" aria-hidden="true"></pre><textarea aria-label="TXT 源文" spellcheck="false" placeholder="###章节名&#10;内容 1&#10;---&#10;答案 1&#10;===&#10;内容 2&#10;---&#10;答案 2"></textarea></div>${live?links:''}</section><section class="preview-pane"><h1 class="pane-title">卡片预览 <span id="status" role="status" class="muted">正在启动…</span></h1><main aria-label="卡片预览列表"></main></section></div><script type=module src="/app.mjs"></script></body></html>`;
 }
 // Mapped raster images need real decode and paint time before screenshot;
 // Chrome's one-shot virtual-time screenshot can return a blank image layer.
@@ -889,8 +874,6 @@ async function renderMappedImages(chrome,profile,url,width,file){
 }
 async function render(snapshot,raw,file,profile,demoMode,keepOpen=false,focus=0,scroll=0,width=940,fullCard=false,localMedia=new Map(),cardWidth=null,mediaPreflight=false,interactive=keepOpen,handoff=null){
  const {assets,meta}=snapshot;
- const logoBytes=interactive?await fs.readFile(logoPath).catch(()=>undefined):undefined;
- const logo=validLogo(logoBytes)?logoBytes:undefined;
  const source=assets.get(meta.renderer);
  const renderer=source.match(/([\w$]+)=class\{constructor\((\w+)\)\{this\.equationElement=\2,this\.clozeBorderAligner=null/);
  const clozeStyles=[...new Set([...source.matchAll(/'([^']*markji-equation-cloze-hidden>\.markji-equation-cloze-answer[^']*)'/g)].map(x=>x[1]))];
@@ -924,7 +907,7 @@ async function render(snapshot,raw,file,profile,demoMode,keepOpen=false,focus=0,
   editorAdapter=await fs.readFile(path.join(__dirname,'markji-official-editor.mjs'),'utf8');
  }
  const js=browserCode(raw,meta,focus,!!equationCss&&!fullCard,scroll,fullCard,
-  [...localMedia].map(([id,{url,sha256,missing}])=>[id,{url,sha256,missing}]),cardWidth,interactive,!!logo);
+  [...localMedia].map(([id,{url,sha256,missing}])=>[id,{url,sha256,missing}]),cardWidth,interactive);
  const imageRoutes=new Map([...localMedia.values()].filter(x=>x.url).map(x=>[x.url,x]));
  const errorPlaceholder=fullCard&&assets.has(imageErrorKey)?Buffer.from(assets.get(imageErrorKey),'base64'):null;
  const chrome=process.env.MARKJI_CHROME||path.join(process.env.ProgramFiles||'C:/Program Files','Google/Chrome/Application/chrome.exe');
@@ -941,7 +924,7 @@ async function render(snapshot,raw,file,profile,demoMode,keepOpen=false,focus=0,
   }
   if(u==='/'){data=page(demoMode,keepOpen);type='text/html'}
   else if(u==='/handoff-health'&&keepOpen&&handoff){data=JSON.stringify(handoff);type='application/json'}
-  else if(u==='/markji-logo.png'){data=logo;type='image/png'}
+  else if(u==='/mc4-logo.svg'){data=logo;type='image/svg+xml'}
   else if(u==='/app.mjs'){data=js;type='text/javascript'}
   else if(u==='/official-editor.mjs'&&fullCard){data=editorAdapter;type='text/javascript'}
   else if(u==='/b/polyfills-DEWIADCV.js'&&fullCard){data=polyfills;type='text/javascript'}
@@ -1198,7 +1181,6 @@ async function main(){
   catch(e){throw Error('无法使用已验快照；请运行 --refresh-cache 刷新组件后重试：'+e.message)}
  }else{
   try{
-   if(refresh)await refreshLogo(job);
    const signal=AbortSignal.timeout(120000);
    const entry=refresh?await get(website,signal):undefined;
    if(entry!==undefined){

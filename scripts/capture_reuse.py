@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 import review_ledger as ledger
-from check_txt_visual import digest, evidence_queue, load, need
+from check_txt_visual import digest, evidence_queue, load, need, nonblank
 
 
 def recover_report(path, root, txt, plan, width, refresh=()):
@@ -30,16 +30,18 @@ def recover_report(path, root, txt, plan, width, refresh=()):
     return ledger.capture_set(root, report, sha, cards, "incomplete_report")
 
 
-def api_preview(plan_path, plan, txt, width, refresh=()):
-    """Join a project preview to its bound API projection, not to other tasks on disk."""
+def api_preview(plan_path, plan, txt, width, refresh=(), *, for_review=False):
+    """Join only the local preview of this bound API projection."""
     import api_batch_gate as gate
 
     home = plan_path.resolve().parent
     if not home.name.endswith(".g4") or plan_path.name != "prewrite-plan.json":
         return None
     batch = home.parent
-    project = batch.parent
-    original = project / "visual-plan.json"
+    original = batch / "local-preview" / "local-preview-plan.json"
+    project = batch if original.is_file() else batch.parent
+    if project != batch:
+        original = project / "visual-plan.json"
     route_file = project / "delivery-route.json"
     if not original.is_file() or not route_file.is_file():
         return None
@@ -51,19 +53,37 @@ def api_preview(plan_path, plan, txt, width, refresh=()):
     need(frozen == plan_path.resolve() and load(frozen)[0] == plan and projection.read_bytes() == txt,
          "不是当前 API 绑定的写前稿")
     state, _ = load(journal)
-    deck = route["target_deck"]["id"]
     chapters, _ = load(batch / "chapters.json")
-    need(deck and chapters["deck_id"] == deck and all(x["expected"]["deck_id"] == deck
-                                                    for x in state["items"]), "预览与 API 目标牌组不一致")
+    preview, preview_sha = load(original)
+    deck = chapters["deck_id"]
+    need(nonblank(deck) and all(x["expected"]["deck_id"] == deck for x in state["items"]),
+         "预览与 API 目标牌组不一致")
+    if "target_deck" in route:
+        need(route["target_deck"]["id"] == deck, "预览与 API 目标牌组不一致")
+    else:
+        # Historical same-batch layout stored only the name on the route. Require
+        # the same task's confirmed chapter plan and independent create/readback
+        # receipt to bind the names and IDs; don't generalize to a sibling batch.
+        need(project == batch and nonblank(route.get("target_name"))
+             and nonblank(preview.get("task_id")) and preview["task_id"] == state["task_id"], "缺同批预览目标牌组证据")
+        chapter_plan, _ = load(batch / "chapter_plan.json")
+        receipt, _ = load(batch / "chapters-receipt.json")
+        planned = [c["name"] for c in chapter_plan["chapters"]]
+        need(chapter_plan["task_id"] == state["task_id"] and receipt["schema"] == 1 and receipt["deck_id"] == deck
+             and planned == receipt["planned_order"] == [c["name"] for c in chapters["chapters"]]
+             and [(c["id"], c["name"]) for c in receipt["created"]] == [(c["id"], c["name"]) for c in chapters["chapters"]]
+             and set(planned) <= set(receipt["post_create_order"]), "缺同批独立回读的章节映射")
     names = {c["id"]: c["name"] for c in chapters["chapters"]}
     need(len(names) == len(chapters["chapters"]) == len(set(names.values())), "预览章节映射有歧义")
-    preview, preview_sha = load(original)
     need(not preview.get("diagnostic_only"), "不能复用回读诊断")
     for field in ("review_task", "kind", "review_policy_sha256"):
         if field in preview and field in plan:
             need(preview[field] == plan[field], "预览与写前任务或口径不一致")
-    old = ledger.capture_candidates(ledger.root_for(original, preview), preview, width,
-                                    plan_sha=preview_sha)
+    if for_review:
+        need(preview.get("kind") == plan.get("kind") and preview.get("review_task") == plan.get("review_task"),
+             "预览与写前任务或验收要求不一致")
+    old_root = ledger.root_for(original, preview)
+    old = ledger.capture_candidates(old_root, preview, width, plan_sha=preview_sha, include_index=for_review)
     if old is None:
         return None
 
@@ -101,10 +121,35 @@ def api_preview(plan_path, plan, txt, width, refresh=()):
                     and digest(item["expected"]["content"].encode()) == candidate["content"]):
                 # Only the non-rendered heading changes. Node independently compares
                 # the actual body, environment, every image and every ordered PNG.
-                match = dict(candidate, chapter=spec["chapter"])
+                match = candidate if for_review else dict(candidate, chapter=spec["chapter"])
         cards.append(match)
     if any(cards):
         return dict(old, cards=cards, source="api_preview")
+
+
+def api_observations(plan_path, plan, txt, report, queue):
+    """Resolve original observations only when the current official report proves equivalence."""
+    try:
+        shots = report["screenshots"]
+        old = api_preview(plan_path, plan, txt, shots.get("cardWidth"), for_review=True)
+        if not old or not old["runtime"] or old["runtime"] != shots.get("runtime"):
+            return {}
+        root = Path(old["directory"]).parent
+        # Use the original chapter name only to check the old fingerprint. The new
+        # fingerprint and whole-batch receipt still bind the actual API projection.
+        env = ledger.renderer_fingerprint(report)
+        version = ledger.fingerprint(ledger.policy())
+        archived = {row["key"]: row for row in old["index_rows"]}
+        matches = {}
+        for spec, candidate, row in zip(plan["cards"], old["cards"], queue, strict=True):
+            prior = archived.get(row["key"])
+            if candidate and prior and ledger.same_evidence(prior, row):
+                original = dict(spec, chapter=candidate["chapter"])
+                if prior["fingerprint"] == ledger.card_fingerprint(original, row, "prewrite", version, env):
+                    matches[row["key"]] = (root, old["index"], prior)
+        return matches
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
 
 
 def select(args, plan, txt, refresh):

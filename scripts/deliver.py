@@ -129,6 +129,8 @@ def preview_ready(scope, count, url, health, summary, **fields):
     prompt = {"prewrite": "先发链接，已有本批授权则继续，缺授权只确认实际上传或写入。",
               "batch": "本批平台就绪；继续 deliver.py task，在最终回复给出总入口。",
               "task": "交付回复必须含此链接；文件、命令输出和面板状态不能代替。"}[scope]
+    if scope == "prewrite" and fields.get("purpose") == "api-prewrite":
+        prompt = "先发链接，核对本批原任务。普通新增已明确委托导入时直接继续，不再问写入批准；仅准备或预览则停。"
     return dict(status="preview_ready", scope=scope, chat_delivery="pending",
                 final_message=f"[打开检查平台]({url}) · {summary} · 真实客户端未验",
                 next_action=prompt + "不等用户打开、签收或代验。",

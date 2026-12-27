@@ -69,7 +69,7 @@ def capture_set(root, report, report_sha, cards, source):
                 width=shots.get("cardWidth"), cards=cards)
 
 
-def capture_candidates(root, plan, width, refresh=(), *, plan_sha=None):
+def capture_candidates(root, plan, width, refresh=(), *, plan_sha=None, include_index=False):
     """Offer the last checked capture, never a verdict. The renderer checks current inputs."""
     directory = root / "indices"
     if not directory.is_dir():
@@ -104,7 +104,10 @@ def capture_candidates(root, plan, width, refresh=(), *, plan_sha=None):
                     candidate = None
                 cards.append(candidate)
             if any(cards):
-                return capture_set(root, report, binding["report_sha256"], cards, "same_task")
+                result = capture_set(root, report, binding["report_sha256"], cards, "same_task")
+                if include_index:
+                    result.update(index=path.name, index_rows=index["cards"])
+                return result
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             # A missing or damaged index/report cannot provide any evidence.
             continue
@@ -129,15 +132,30 @@ def check_exam(spec, body):
     need(actual == lines, "选项、顺序、星标或答案与原卷不符", 2)
 
 
+def renderer_fingerprint(report):
+    return fingerprint([report["engine"]["files"], report["cardRendererAssets"],
+                        report["screenshots"].get("cardWidth"), report["cardRenderer"], report["origin"]])
+
+
+def card_fingerprint(spec, row, phase, version, env):
+    return fingerprint(dict(key=row["key"], phase=phase, policy_sha256=version,
+                            source_sha256=row["source_sha256"], plan={k: v for k, v in spec.items() if k != "card"},
+                            content_sha256=row["content_sha256"], renderer_sha256=env,
+                            png_sha256=row["png_sha256"], media=row.get("media", [])))
+
+
+def same_evidence(old, current):
+    return all(old[k] == current[k] for k in ("key", "source_ref", "source_sha256", "sides",
+                                              "content_sha256", "png_sha256")) and old.get("media") == current.get("media")
+
+
 def context(plan_path, plan, txt, report_path, queue, phase="prewrite"):
     rule = policy()
     version = fingerprint(rule)
     need(plan.get("review_policy_sha256", version) == version, "审核标准变更，另存新版本并重新冻结")
     root = root_for(plan_path, plan)
     report = json.loads(report_path.read_bytes())
-    env = fingerprint([report["engine"]["files"], report["cardRendererAssets"],
-                       report["screenshots"]["cardWidth"] if "cardWidth" in report["screenshots"] else None,
-                       report["cardRenderer"], report["origin"]])
+    env = renderer_fingerprint(report)
     rows = txt.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n").split("\n")
     sources = {}
     seen = set()
@@ -155,12 +173,8 @@ def context(plan_path, plan, txt, report_path, queue, phase="prewrite"):
         if phase == "prewrite":
             need(plan.get("kind") != "exam" or "exam" in spec, "试卷卡缺原题清单", 2)
             check_exam(spec, body)
-        basis = dict(key=key, phase=phase, policy_sha256=version, source_sha256=sources.get(source),
-                     plan={k: v for k, v in spec.items() if k != "card"},
-                     content_sha256=digest(body.encode()), renderer_sha256=env,
-                     png_sha256=row["png_sha256"], media=row.get("media", []))
-        row.update(key=key, fingerprint=fingerprint(basis), content_sha256=basis["content_sha256"],
-                   source_sha256=basis["source_sha256"])
+        row.update(key=key, content_sha256=digest(body.encode()), source_sha256=sources.get(source))
+        row["fingerprint"] = card_fingerprint(spec, row, phase, version, env)
     return root, dict(schema=2, policy_sha256=version, policy_version=rule["version"], phase=phase)
 
 
@@ -195,11 +209,13 @@ def check_observation(card, row):
                  "背图解析不完整、不可读或归属不清")
 
 
-def latest(root, row):
+def observation_entries(root, row):
     directory = root / "observations" / row["fingerprint"][:24]
-    if not directory.exists():
-        return None
-    entries = sorted(directory.glob("*.json"))
+    return sorted(directory.glob("*.json"))
+
+
+def latest(root, row):
+    entries = observation_entries(root, row)
     if not entries:
         return None
     try:
@@ -216,8 +232,42 @@ def latest(root, row):
         return None
 
 
-def pending(root, queue):
-    return [r for r in queue if not latest(root, r)]
+def observation(root, row, reused):
+    sha = latest(root, row)
+    if sha:
+        return dict(observation=sha)
+    # A later rejection or damaged record on the current draft must not be
+    # hidden by a previously passing observation on its local preview.
+    if reused and row["key"] in reused and not observation_entries(root, row):
+        previous, index, prior = reused[row["key"]]
+        sha = latest(previous, prior)
+        if sha:
+            return dict(observation=sha, reused_from=dict(root=str(previous), index=index))
+    return None
+
+
+def pending(root, queue, reused=None):
+    return [row for row in queue if not observation(root, row, reused)]
+
+
+def observation_matches(root, record, row, indices):
+    previous = record.get("reused_from")
+    if previous is None:
+        return latest(root, row) == record["observation"]
+    if observation_entries(root, row):
+        return False
+    source, index = Path(previous["root"]), previous["index"]
+    key = (source, index)
+    if key not in indices:
+        data = json.loads(blob(source / "indices", index))
+        need(data["inputChanged"] is False and data["binding"]["phase"] == "prewrite", "预览索引无效")
+        indices[key] = {r["key"]: r for r in data["cards"]}
+    prior = indices[key][row["key"]]
+    if not same_evidence(prior, row) or latest(source, prior) != record["observation"]:
+        return False
+    for sha in row["png_sha256"]:
+        blob(root / "captures", sha)
+    return True
 
 
 class IncompleteReview(GateError):
@@ -248,7 +298,7 @@ def check_patterns(observations):
                  "、".join(group.values()), 2)
 
 
-def review(root, binding, queue, path, report, *, write):
+def review(root, binding, queue, path, report, *, write, reused=None):
     """Accept partial reviewer submissions. Failed observations survive a rebuild."""
     raw = path.read_bytes()
     submission = json.loads(raw.decode("utf-8-sig"))
@@ -278,10 +328,11 @@ def review(root, binding, queue, path, report, *, write):
         submitted[key] = card
     # Validate the whole batch before any write. Include earlier batches so splitting
     # a generated form into smaller submissions does not hide a repeated pattern.
-    prior_records = {r["key"]: latest(root, r) for r in queue if r["key"] not in submitted}
+    prior_records = {r["key"]: observation(root, r, reused) for r in queue if r["key"] not in submitted}
     if not failed or len(failed) != len(submitted):
-        check_patterns([*submitted.values(), *(json.loads(blob(root / "records", sha))["card"]
-                                               for sha in prior_records.values() if sha)])
+        check_patterns([*submitted.values(), *(json.loads(blob(
+            Path(ref.get("reused_from", {}).get("root", root)) / "records", ref["observation"]))["card"]
+            for ref in prior_records.values() if ref)])
     if write:
         index = archive_capture(root, binding, queue, report)
         files = [store(root / "feedback", data) for data in feedback]
@@ -301,17 +352,18 @@ def review(root, binding, queue, path, report, *, write):
     for row in queue:
         if not write and row["key"] in submitted:
             continue
-        sha = latest(root, row) if row["key"] in submitted else prior_records[row["key"]]
-        if not sha:
+        ref = observation(root, row, None) if row["key"] in submitted else prior_records[row["key"]]
+        if not ref:
             missing.append(row["key"])
             continue
-        records[row["key"]] = dict(observation=sha, fingerprint=row["fingerprint"],
+        records[row["key"]] = dict(**ref, fingerprint=row["fingerprint"],
                                    content_sha256=row["content_sha256"], png_sha256=row["png_sha256"])
     if missing:
         raise IncompleteReview(missing)
     if write:
         need(path.read_bytes() == raw, "审核记录在校验期间发生变化")
-        need(all(latest(root, r) == records[r["key"]]["observation"] for r in queue),
+        indices = {}
+        need(all(observation_matches(root, records[r["key"]], r, indices) for r in queue),
              "审核存档在校验期间变化，重新核对当前队列")
         result = dict(**binding, index=index, records=records, review_sha256=digest(raw))
         sha = store(root / "receipts", encode(result))

@@ -157,7 +157,10 @@ class ImportAccountTests(unittest.TestCase):
         self.assertEqual(event["nickname"], "模拟账号")
         self.assertEqual(event["uid"], "12340001")
         self.assertEqual(event["operation"], "新建并导入三张卡")
-        self.assertEqual(set(event["options"]), {"1", "2"})
+        self.assertEqual(list(event["options"].items()), [
+            ("1", "账号正确，开始导入"),
+            ("2", "账号错误，切换登录"),
+        ])
         page.set_content.assert_not_called()
 
     def test_wrong_request_uid_plain_digit_or_eof_cannot_approve(self):

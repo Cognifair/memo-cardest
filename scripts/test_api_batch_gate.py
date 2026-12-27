@@ -306,10 +306,17 @@ class ApiBatchGateTests(unittest.TestCase):
                        "--output", root / "prewrite-shots", "--member", "pro", "--offline", "--width", 375, code=3)
         self.assertEqual(len(next_step("prewrite_review")["review_queue"]), 2)
         gate.save_new(root / "prewrite-review.json", receipt(prewrite))
-        cmd = next_step("prewrite_handoff")["next"]["argv"]
+        handoff_step = next_step("prewrite_handoff")["next"]
+        self.assertIn("已明确委托普通新增不另问批准", handoff_step["action"])
+        cmd = handoff_step["argv"]
         before_write = run("deliver.py", *cmd[3:], code=0)
         self.assertEqual(before_write["status"], "preview_ready")
-        self.assertEqual(next_step("pilot_write")["prewrite_preview_url"], before_write["preview_url"])
+        self.assertEqual(before_write["write_authorization"], "not_checked")
+        self.assertIn("不再问写入批准；仅准备或预览则停", before_write["next_action"])
+        pilot = next_step("pilot_write")
+        self.assertEqual(pilot["prewrite_preview_url"], before_write["preview_url"])
+        self.assertEqual(pilot["missing"], ["check_task_write_scope"])
+        self.assertEqual(pilot["write_authorization"], "not_checked")
         with task_for(journal) as task:
             write_fixture(task, "q1")
         common = ("--plan", plan, "--journal", journal, "--snapshots", gate.snapshots_path(journal), "--width", 375)
