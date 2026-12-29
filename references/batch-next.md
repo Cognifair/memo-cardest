@@ -18,7 +18,7 @@ python -B scripts/mc4.py next --batch "<批次目录>"
 
 - 读 `stage`、`missing` 和 `next.action`。`next.argv` 若存在，是建议的本地命令参数数组；核对本步前置条件后才执行。完成后仍查同一批次。退出码 2 或 `status: blocked` 表示需先处理冲突、异常或核对证据；0 表示成功得出下一步，不表示已交付。
 - `stage: route` 且有 `next.question` 时，是尚需核对的那一道 G0 问题（`header`、`id`、`question` 与 `options`）。确认本批答复确实缺失后逐字提问，等真实回答，不先问样式、目标牌组或分章。只有会员答复时不填 `delivery`。脚本只检查记录是否齐全，不能核实聊天中是谁说的，也不代替操作授权。
-- `delivery_ready` 仅针对普通 TXT 交接。`preview_ready`、`*_handoff_ready` 只表示对应平台可用。实际交链接、核对用户许可、试卡与写后验证按 [G4](card-delivery.md)；`write_authorization: not_checked` 永远不是写入许可。
+- `delivery_ready` 仅针对普通 TXT 交接。`preview_ready`、`*_handoff_ready` 只表示对应平台可用，`write_authorization: not_checked` 表示脚本未判断聊天授权，不表示需要另弹批准题。实际交链接、核对本批委托、试卡与写后验证按 [G4](card-delivery.md)。
 - 仅检查已有 TXT 结构或只问导入步骤用内置 `lint` / `guide`，不启动新批次。合并、删除、挪位、建空组和改名按[专用流程](task-routing.md)。
 
 ## 任务记录
@@ -37,7 +37,7 @@ python -B scripts/mc4.py next --batch "<批次目录>"
 4. **媒体中转**：记 `txt_transport: apkg`、准确的 `target_name` 和按上传顺序列出的 `packages`（如 `["assets/01.apkg"]`，相对批次或绝对路径）。按 [中转参考](txt/web-media.md) 在 `media/` 放 `template.txt`，投影用 `preview.txt`；若含公式，核对后记 `apkg_formula_sha256`。只给文件不上传。已有导出可记 `reuse_relay: true` 离线回填。中转结果默认 `run/filled.txt` 或根目录 `filled.txt`，同时有两份须用 `--txt` 选定。`media_dir` / `run_dir` 可改为批次内目录。中转已尝试记 `relay_attempted: true`，没有结果时只核对，不重传。回填后回到根目录验最终稿。
 5. **Excel 换图**：`edit + apkg` 先按[原表换图](txt/excel-image-replace.md)核对 `plan-dir/image-plan.json` 和 `relay-template.txt`，投影仍放该目录的 `preview.txt`。`run/` 使用 `export-001.txt` 等原始中转导出，不能把 `filled.txt` 当成新卡导入。最终验收对象仍为 `edit-dir/modified.xlsx`。
 
-每个 G4 阶段在相应目录（新建成品用批次根，Excel 用改稿目录，中转用模板目录）独立放 `visual-plan.json`、`shots/preview-*/report.json`、`review.json`。计划必须在生成该阶段稿件前独立建立。`--report` / `--review` 只指定当前阶段；必要时传 `--width`、`--media-manifest` 和 `--offline`。链接、视觉回执和写入授权不得在阶段之间互换。
+每个 G4 阶段在相应目录（新建成品用批次根，Excel 用改稿目录，中转用模板目录）独立放 `visual-plan.json`、`shots/preview-*/report.json`、`review.json`。计划必须在生成该阶段稿件前独立建立。`--report` / `--review` 只指定当前阶段；必要时传 `--width`、`--media-manifest` 和 `--offline`。各阶段的链接和视觉回执不得互换；新卡中转与最终导入的操作范围按[本批委托](txt/cli-contract.md#普通新增沿用本批导入任务)核对。
 
 手动提交前记 `submission: attempted`，中断或不确定记 `uncertain`，已提交记 `submitted`。脚本路线不要手填 attempted，保留 none：普通 TXT、媒体最终导入、Excel 由程序在写入前独占登记 `upload-attempt.json`。建组也属于尝试。中断、回读不一致、材料或证据变化都进入 `readback_only`，禁止重传；完整匹配才到 `readback_verified`，仍需核对客户端与交接。用独立导出来核对实际结果，另报显示与播放状态。下一步命令不替代实际回读，不清除尝试记录。旧 `api_batch.py` / `txt_batch.py` 是兼容入口，新任务统一从 `mc4.py next` 进入。
 

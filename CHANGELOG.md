@@ -2,6 +2,15 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v4.1.8 — 2026-12-29
+
+影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, references/card-delivery.md, references/txt/cli-contract.md, references/txt/web-media.md, references/txt-workflow.md, references/batch-next.md, references/auto-mode.md, scripts/txt_batch.py, scripts/txt/import_txt.py, scripts/txt/web_batch.py, tests, version.json)
+
+### 变更
+
+- TXT 脚本普通新增沿用本批导入任务，不另问中转、建章或最终导入批准；仍必须先确认账号并核对 UID。
+- 原位改卡仅换已有图时按原位换图规则；新卡需媒体才走 APKG 中转，回填后重新验收。
+- 交付/批次入口与 TXT 回归测试同步；未验或账号未确认不写入。
 ## v4.1.7 — 2026-12-28
 
 影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, references/card-intake.md, references/api-workflow.md, references/card-delivery.md, references/review-v2.md, references/txt/*, scripts/mc4.py, scripts/api_batch.py, scripts/capture_reuse.py, scripts/deliver.py, scripts/readback_gate.py, scripts/review_ledger.py, scripts/txt/login_handoff.py, scripts/txt_batch.py, scripts/markji-preview/markji-preview.cjs, tests, version.json)

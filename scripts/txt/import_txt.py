@@ -204,7 +204,7 @@ def main(argv=None):
     actions.add_argument("--check-only", action="store_true", help="只检查本地文件，不启动浏览器")
     parser.add_argument("--receipt", type=Path, help="当前成品的 txt-import 检查平台回执；--commit 必填")
     parser.add_argument("--no-wait", action="store_true", help="预览成功后立即关闭，不等待 Enter")
-    parser.add_argument("--create-target", action="store_true", help="另行授权新建同名空牌组，须与 --commit 同用")
+    parser.add_argument("--create-target", action="store_true", help="本批委托新建目标并导入时使用，须与 --commit 同用")
     args = parser.parse_args(argv)
     if args.handoff_account and (not args.commit or any(
             arg == "--profile" or arg.startswith("--profile=") for arg in (argv if argv is not None else sys.argv[1:]))):

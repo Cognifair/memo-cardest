@@ -40,7 +40,7 @@ def projection(args, route, location, preview, purpose, inputs, count):
         if issues or route.get(purpose + "_formula_sha256") != visual.digest(raw):
             return step("formulas", "按 G3.5 核对当前投影，记录通过后的哈希。", issues=issues)
     return txt_batch.inspect_visual(args, plan_path, plan, plan_sha, raw, args.review or location / "review.json",
-                                    step, result, purpose=purpose, inputs=inputs)
+                                    step, result, purpose=purpose, inputs=inputs, operation=route.get("operation", "new"))
 
 
 def media(args, route, step):

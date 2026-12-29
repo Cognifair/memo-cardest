@@ -79,6 +79,13 @@ def preview(path, *, purpose, text, count, bindings):
 class CreatorHandoffTests(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec("playwright"), "optional Playwright not installed")
     def test_relay_then_create_and_import_share_only_the_account(self):
+        self.check_relay_and_import(create=True)
+
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "optional Playwright not installed")
+    def test_relay_then_append_into_new_chapter_reuses_account(self):
+        self.check_relay_and_import(create=False)
+
+    def check_relay_and_import(self, *, create):
         with TemporaryDirectory() as temp, redirect_stdout(StringIO()), \
                 patch.dict(login.os.environ, LOCALAPPDATA=temp), \
                 patch.object(login, "open_account", return_value=Mock()), \
@@ -108,14 +115,19 @@ class CreatorHandoffTests(unittest.TestCase):
             run.assert_not_called()
             filled = root / "run/filled.txt"
             paste = root / "web-paste.txt"
-            paste.write_bytes(import_txt.prepare(filled, "free", "target")[0].encode())
+            payload, count = import_txt.prepare(filled, "free", "target")
+            paste.write_bytes(payload.encode())
             with preview(receipt, purpose="txt-import", text=filled.read_bytes(), count=2,
                          bindings={"web_paste_sha256": gate.file_sha(paste)}):
-                import_txt.main([str(filled), "--target-name", "target", "--create-target",
-                                 "--commit", "--receipt", str(receipt)])
+                argv = [str(filled), "--target-name", "target", "--commit", "--receipt", str(receipt)]
+                if create:
+                    argv.append("--create-target")
+                import_txt.main(argv)
             run.assert_called_once()
             prompt.assert_called_once()
-            self.assertTrue(run.call_args.args[1].create_target)
+            self.assertEqual(run.call_args.args[1].create_target, create)
+            self.assertEqual(run.call_args.args[2:4], (payload, count))
+            self.assertEqual(import_txt.Export(payload).chapters, ["默认章节"] * 2)
             guard = run.call_args.kwargs["guard"]
             read.return_value = login.Account("45670002", "乙")
             with self.assertRaisesRegex(RuntimeError, "未执行本步骤写入"):

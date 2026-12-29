@@ -118,7 +118,7 @@ def inspect(args, route=None, *, relay=None):
 
 
 def inspect_visual(args, plan_path, plan, plan_sha, raw, review, step, result,
-                   *, purpose="txt-import", inputs=()):
+                   *, purpose="txt-import", inputs=(), operation="new"):
     """Inspect the same G4 evidence for final TXT, APKG projection and Excel preview."""
     base = plan_path.parent
     def command(script, *parts, media=False):
@@ -190,10 +190,17 @@ def inspect_visual(args, plan_path, plan, plan_sha, raw, review, step, result,
                     reason=str(error), bind_inputs=[str(p) for p in inputs], argv=argv)
     result["evidence"].append("g4_live_receipt")
     if purpose != "txt-import":
-        action = ("交接中转预览链接，核实本次中转授权后只回填；不得提交最终稿。" if purpose == "apkg"
-                  else "交接同稿链接和 Excel 改动范围；交接不等于上传许可。")
+        if purpose == "apkg":
+            if operation == "edit":
+                action = "交接中转预览链接，按 Excel 原位换图规则核对本批中转授权；不提交最终稿。"
+            else:
+                action = ("先交中转预览链接。按 TXT CLI 契约核对本批委托；已委托脚本导入或中转时，"
+                          "核对账号后直接取引用并回填，不另请批准。未委托脚本则不代传；本阶段不提交最终稿。")
+        else:
+            action = "交接同稿链接和 Excel 改动范围；交接不等于上传许可。"
         return step("handoff_ready", action, preview_url=url, receipt=str(receipt))
-    return step("deliver", "用内置 deliver 生成交接内容，先发链接；另核实实际发送与授权，不自动重传。",
+    return step("deliver", ("用内置 deliver 生成交接内容，先发链接。普通新增已有本批脚本导入委托则继续，"
+                            "不另请批准；手动、仅预览或仅交文件不代提交，不自动重传。"),
                 preview_url=url, receipt=str(receipt), delivery_ready=True,
                 argv=[sys.executable, "-B", str(Path(__file__).resolve().parent / "txt/cli.py"),
                       "deliver", projection, "--member", result["member"], "--receipt", str(receipt)])

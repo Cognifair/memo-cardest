@@ -222,7 +222,7 @@ class ImportTxtTests(unittest.TestCase):
         from test_web_media import DEST_PAGE, LIBRARY, SOURCE_PAGE
 
         target = "https://www.markji.com/deck/editor/known-empty"
-        payload = "空组的第一张卡\n---\n答案"
+        payload = "### 本周复习\n空组的第一张卡\n---\n答案"
         importer = DEST_PAGE.replace("<h1>target</h1>", "", 1).replace("2 张卡片", "1 张卡片").replace(
             "<section id=pane hidden>", "<section id=pane hidden><button>取消导入</button>").replace(
             "document.body.dataset.committed='yes'",
