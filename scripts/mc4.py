@@ -1,6 +1,7 @@
 """MC4 next: read-only by default; --startup checks S0 without authorizing card writes."""
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
 from zipfile import BadZipFile
@@ -142,6 +143,14 @@ def advance(args, out):
         return next_step(args)
     import check_updates
     out["read_only"] = False
+    cache = os.getenv("MARKJI_PREVIEW_CACHE")
+    if cache or os.getenv("LOCALAPPDATA"):
+        folder = Path(cache) if cache else Path(os.environ["LOCALAPPDATA"]) / "MemoCardest" / "markji-preview"
+        try:
+            warning = json.loads((folder / "refresh-error.json").read_text("utf-8-sig"))["message"]
+            out["preview_notice"] = "向用户说明上次官网组件更新失败：" + warning + " 本批以重新自检结果为准。"
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
     report = check_updates.startup(args.task_dir or args.batch, refresh=args.refresh)
     out["s0"] = report
     if report["status"] == "needs_consent":

@@ -1,13 +1,15 @@
 ---
 name: memo-cardest
-description: 墨卡大师 Memo-Cardest，把学习材料拆成墨墨记忆卡（Markji），设计题型与正文，经官方 API、TXT 文件或 TXT 加官网 APKG 中转（图片、音频）交付；也处理改卡、牌组、批量删除（DELETE 章）及表格、OCR、卡跳跳、Anki 支线路由。开工先做启动同步。用户说墨卡大师、Memo-Cardest、MC4、Memo_Card_Maker、Memo-TXT、墨记文档导入、墨墨制卡、墨记制卡，或要求 TXT 容器、官网导入、连接墨墨 API、修改牌组卡片时使用。TXT 的制卡工作流统一由 MC4 管理，细节按需读取内置参考。不用于墨墨背单词；仅 OCR 或文档转换使用 memo-mineruocr。
+description: 墨卡大师 Memo-Cardest，把学习材料拆成墨墨记忆卡（Markji），设计题型与正文，经官方 API、TXT 文件或 TXT 加官网 APKG 中转（图片、音频）交付；也处理改卡、牌组、批量删除（DELETE 章）及表格、OCR、卡跳跳、Anki 支线路由。也用于墨墨语法实验、公式排版和视觉效果探索。正式制卡开工先做启动同步。用户说墨卡大师、Memo-Cardest、MC4、Memo_Card_Maker、Memo-TXT、墨记文档导入、墨墨制卡、墨记制卡，或要求 TXT 容器、官网导入、连接墨墨 API、修改牌组卡片时使用。TXT 的制卡工作流统一由 MC4 管理，细节按需读取内置参考。不用于墨墨背单词；仅 OCR 或文档转换使用 memo-ocr。
 metadata:
-  version: "4.1.8"
+  version: "4.1.10"
 ---
 
-# 墨卡大师 Memo-Cardest v4.1.8
+# 墨卡大师 Memo-Cardest v4.1.10
 
 调用 `$memo-cardest`。制卡、改正文和可导入 TXT **只有一条主流程**。读完本页，进入每一步前读表中对应参考，按实际证据推进。用户说“只要 TXT”“我自己导”“不用给我看”仍需验收。
+
+**视觉实验（随时可用）**：检查平台也是你的眼睛。遇到不确定的语法、样式组合、公式或跨屏布局，主动用最小 TXT 跑 `python scripts/playground.py experiment.txt`，用看图工具打开宽窄卡截图，对照预期修改再看；零报错不等于视觉正确。[实验指南](references/visual-playground.md)。纯实验不建正式批次、不写卡；实验不能替代 G4。
 
 **正式开工或接手正文批次**：先运行 `python -B scripts/mc4.py next --batch "<批次目录>" --startup`，自动核对 S0；多批加 `--task-dir "<本次任务目录>"`。将 `s0.status` 记入同批 [delivery-route.json](references/batch-next.md) 的 `sync`。后续去掉 `--startup` 只读重查，按 `stage` 和 `next.action` 继续，不重问已确认项。命令不代签、不写卡、不判断聊天授权；已有写入或结果不明先独立回读，禁止重发。
 
@@ -24,7 +26,7 @@ metadata:
 
 ## 按任务选参考
 
-- [后台定时同步](references/auto-update.md)：仅在用户明确要求定时更新、查询、排查或卸载时读取。S0 的自动同步在开工时执行，无需安装后台任务。
+- [后台定时同步](references/auto-update.md)：技能后台同步按用户要求处理。官网渲染器另在首次取证返回 `preview_update.schedule: ask` 时询问一次，不阻塞制卡；有 `preview_notice` 或更新警告须告知用户。S0 的自动同步在开工时执行，无需安装后台任务。
 
 - [TXT 新建](references/txt-workflow.md)：内置能力，含旧称 Memo-TXT。只查现有文件结构读[容器格式](references/txt/container-format.md)，运行 `python -B scripts/txt/cli.py lint <TXT>`，只报行号、问题与统计；只问导入用 `guide`。这两种不启动制卡或访问账号。修成可导入成品则另存并走主流程。
 - [原位改卡](references/txt/excel-bulk-edit.md)：TXT 路线用官网 Excel；仅换已有图需要中转，按原位换图规则。新卡需上传图或音频才走 [APKG](references/txt/web-media.md)，先验本地投影并交链接，回填后重新验收成稿。

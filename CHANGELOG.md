@@ -2,6 +2,20 @@
 
 遵循语义化版本：修 bug → patch，新增能力 → minor，改变契约 → major。每个版本的说明同时用于 Git tag 与 GitHub Release。
 
+## v4.1.10 — 2026-12-31
+
+影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, companion.json, references/visual-playground.md, references/auto-update.md, references/capability-map.md, references/card-intake.md, references/credentials.md, references/folio-order.md, references/satellites.md, references/source-preflight.md, references/task-routing.md, references/txt-visual-gate.md, scripts/use_source.py, scripts/secret_resolver.py, scripts/windows/refresh-preview-task.ps1, tests, version.json)
+
+### 新增
+
+- 视觉实验入口：最小 TXT 走 playground.py/检查平台看图，用于不确定的语法、样式、公式与跨屏布局；不建正式批次、不写卡，不替代 G4。
+- 官网预览更新提醒/后台同步边界与来源/凭证定位更新。
+
+### 变更
+
+- OCR 支链接更名：memo-mineruocr → memo-ocr，引用与路由同步；旧名兼容提示。
+- 源材料、任务路由、行为评测和预览任务脚本同步；未验项不冒充通过。
+
 ## v4.1.8 — 2026-12-29
 
 影响面：memo-cardest(SKILL.md, README.md, agents/openai.yaml, references/card-delivery.md, references/txt/cli-contract.md, references/txt/web-media.md, references/txt-workflow.md, references/batch-next.md, references/auto-mode.md, scripts/txt_batch.py, scripts/txt/import_txt.py, scripts/txt/web_batch.py, tests, version.json)

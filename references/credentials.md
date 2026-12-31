@@ -12,6 +12,14 @@
 - 选①且确认是本人 key：通过不回显、不把值放进命令参数或历史的安全通道写用户级环境变量，成功只报 `token_env: set`；无安全通道则让用户在系统环境变量界面自行设置，失败如实报告，本次仍可使用已选值。选②不落盘，报 `token_env: session_only`。**新 key 的持久化仅允许这项明确授权的用户环境变量操作**，不因沙箱受限而自动改写凭证文件。
 - 不向 tutuji、GitHub、表格渲染器或第三方 TTS 发送 key；不写入技能、状态、日志、Git、截图或示例。API 只读验证与写入步骤见 [api-workflow.md](api-workflow.md)。
 
+### 未检测到 MAIMEMO_TOKEN：同时展示两张复制教程
+
+- 每当上述检查明确返回 `MAIMEMO_TOKEN not found`，在本次配置引导中**同时发送手机版和电脑版两张图片**，不以首次使用、历史展示或当前设备为条件，不先问设备。一次回复各展示一张。未运行检查、脚本出错、已找到凭证但鉴权失败或缺少其他变量均不触发。
+- 可直接说：「没检测到墨墨记忆卡的 API Key。手机或电脑任选一种方式复制，配置好后告诉我就行。」沿用安全配置流程，不要求把密钥明文或密钥截图发到聊天中。
+- 按下面顺序使用宿主的内联图片或附件能力。图片位置以本技能根目录为准，使用实际存在的绝对路径；不支持图片或图片缺失时提供相应文字步骤，不声称已展示图片。
+  1. 手机版 [mobile.png](../assets/api-key/mobile.png)：我的 → 更多设置 → 实验功能 → 开放 API → 复制。
+  2. 电脑版 [desktop.png](../assets/api-key/desktop.png)：在「我的牌库」右上角点击「开放 API」→「复制 API Key」（MacBook 全景图）。
+
 ## 默认凭证解析
 
 Windows 用户级环境变量只影响**新启动**的进程。DSH / Codex 启动后再 `setx`，当前进程不会自动看见，所以只读 `$env:MAIMEMO_TOKEN` 会得到空值；这不是“需要完全权限”。
@@ -38,7 +46,7 @@ python -B scripts\secret_resolver.py MAIMEMO_TOKEN
 python -B scripts\secret_resolver.py MINERU_TOKEN
 ```
 
-成功只打印 `found via <来源>`；失败打印检查过的位置。**绝不会打印 token。**
+成功只打印 `found via <来源>`；失败打印检查过的位置；未找到 MAIMEMO_TOKEN 时还会提示发送双图并列出已有教程路径。**绝不会打印 token。**
 
 ## 读取已有工作区文件
 

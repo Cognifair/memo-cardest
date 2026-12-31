@@ -1,10 +1,10 @@
 // Local adapter for the verified Angular preview build, never the website's app root.
-export async function startEditor(polyfills,entries=[],{interactive=false}={}){
+export async function startEditor(modules,entries=[],{interactive=false}={}){
  const script=document.createElement('script');
- script.src='/b/'+polyfills;
+ script.src='/b/'+modules.polyfills;
  await new Promise((ok,fail)=>{script.onload=ok;script.onerror=fail;document.head.append(script)});
- const [{b:boot},{Ub:define,Xd:create,yd:zone},{D:Editor,offlineEditorTokens:tokens}]=await Promise.all([
-  import('/b/chunk-KH3H2LY6.js'),import('/b/chunk-YZONKEU3.js'),import('/b/chunk-N65SLLUP.js')]);
+ const [{mc4_boot:boot},{mc4_define:define},{mc4_create:create},{mc4_zone:zone},{mc4_editor:Editor,offlineEditorTokens:tokens}]=
+  await Promise.all(['boot','define','create','zone','editor'].map(role=>import('/b/'+modules[role])));
  class Root{}
  Root.ɵfac=()=>new Root();
  Root.ɵcmp=define({type:Root,selectors:[['memo-preview-root']],standalone:true,decls:0,vars:0,template(){}});

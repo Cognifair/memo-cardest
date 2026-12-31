@@ -57,12 +57,14 @@ def current(path, txt_sha, proof_sha, media_sha=None, *, match_media=False, scop
     return None
 
 
-def start_preview(txt, txt_sha, folder, manifest, painted_media, scope_sha=None):
+def start_preview(txt, txt_sha, folder, manifest, painted_media, scope_sha=None, *, version=None):
     out = Path(tempfile.mkdtemp(prefix="creator-preview-", dir=folder))
     log = out / "preview.log"
     token = uuid.uuid4().hex
     env = dict(os.environ, MARKJI_PREVIEW_PORT="0", MARKJI_PREVIEW_HANDOFF_TOKEN=token)
     env["MARKJI_PREVIEW_HANDOFF_SCOPE"] = scope_sha or ""
+    if version:
+        env["MARKJI_PREVIEW_EXPECTED_VERSION"] = version
     renderer = Path(__file__).parent / "markji-preview" / "markji-preview.cjs"
     argv = ["node", str(renderer), str(txt), str(out), "--serve"]
     if manifest:
@@ -211,7 +213,8 @@ def deliver(args):
                                media_sha256=media_sha, painted_media=painted_media,
                                prewrite_scope=scope_sha256(previous))
             if not row:
-                url, token = start_preview(txt, txt_sha, folder, media, painted_media, scope)
+                url, token = start_preview(txt, txt_sha, folder, media, painted_media, scope,
+                                           version=(capture.get("previewUpdate") or {}).get("version"))
                 row = dict(data, preview_url=url, token=token, media_sha256=media_sha, painted_media=painted_media)
             gate.need(gate.file_sha(txt) == txt_sha and
                       (not media or gate.file_sha(media) == media_sha) and

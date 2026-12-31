@@ -37,10 +37,10 @@ def main():
             json.dump({"source": str(src), "pages": pages}, fp, ensure_ascii=False)
         return 0
     if args.action == "prepare":
-        workflow = Path(__file__).resolve().parents[2] / "memo-mineruocr" / "scripts" / "workflow.py"
+        workflow = Path(__file__).resolve().parents[2] / "memo-ocr" / "scripts" / "workflow.py"
         if not workflow.is_file():
-            parser.error("Sibling memo-mineruocr workflow is unavailable")
-        # Offline preparation only. Authorization and submit stay in Memo-MinerUOCR.
+            parser.error("Sibling memo-ocr workflow is unavailable")
+        # Offline preparation only. Authorization and submit stay in Memo-OCR.
         return subprocess.run([sys.executable, "-B", str(workflow), "prepare", str(src), str(dest)]).returncode
     engine = shutil.which("mineru")
     if not engine:

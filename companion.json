@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "product": "MemoCardest",
-  "updatedAt": "2026-12-23",
+  "updatedAt": "2026-12-29",
   "skills": [
     {
       "id": "memo-cardest",
@@ -18,9 +18,9 @@
       "aliases": ["memo-table"]
     },
     {
-      "id": "memo-mineruocr",
-      "name": "Memo-MinerUOCR",
-      "path": "../memo-mineruocr",
+      "id": "memo-ocr",
+      "name": "Memo-OCR",
+      "path": "../memo-ocr",
       "capability": "扫描件与大 PDF OCR"
     },
     {

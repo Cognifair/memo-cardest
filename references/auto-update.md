@@ -60,3 +60,11 @@ sh scripts/macos/uninstall_sync_agent.sh
 ## 范围
 
 后台脚本依次检查 `~/.agents/skills`、`~/.codex/skills`、`~/.claude/skills`、`~/.workbuddy/skills`。缺少 MC4 更新器的根目录跳过；其余用各自的 `check_updates.py --root <根目录> sync` 检查主技能和已安装的系列支链。它不代替 S0 的 `sync --series`，也不沿用 S0 的任务缓存。更新后重开会话加载新版。
+
+## 官网渲染组件
+
+此任务与技能同步互相独立。Windows 首次在线取证成功后，如果未安装且未问过，在聊天中询问一次 `preview_update.question`。不答复不安装，不阻塞取证。先查 `-Status`；只有收到明确同意且任务缺失才用 `-Install`，随后复查确为 `installed`。默认每天 04:00，用户另有要求可在初装时指定 `-At HH:mm`。已有任务沿用既定时间；来源或状态不明先报告，不覆盖。用户拒绝时只用 `-Decline` 记录偏好，不卸载已有任务。
+
+按需选择参数：`powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/windows/refresh-preview-task.ps1 -Status`，将末尾参数换成相应选项。
+
+`MemoCardestPreviewRefresh` 仅在登录时运行。手动更新用 `node scripts/markji-preview/markji-preview.cjs --refresh-cache`。失败保留旧快照并尝试 Windows 通知，相同错误每天最多一次。查看 `%LOCALAPPDATA%/MemoCardest/preview-refresh.log` 和渲染缓存内 `refresh-errors.jsonl`；未恢复的失败另记 `refresh-error.json`，成功刷新后清除。开工有 `preview_notice` 时告知用户；捕获时确认本批实际使用的版本。

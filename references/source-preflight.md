@@ -51,12 +51,12 @@ PDF 用 pypdf 或 PyMuPDF 确认页数；页数未知、页序凭据缺失或不
 - 用当前 Agent 的问题框；当前材料已有明确 OCR 方式则不重复问，只说“做 OCR”不等于授权云端；
 - 正文 OCR 不能先跑后问；核序时的本地页码识别不属于正文 OCR，也不授权上传；
 - 不要说“没 Token”之前不检查：先运行
-  `python -B <memo-mineruocr>/scripts/secret_resolver.py MINERU_TOKEN`；
-- 用户已明确要求 OCR 时，也必须走 `memo-mineruocr`，不要在 cardest 里临时实现 OCR。
+  `python -B <memo-ocr>/scripts/secret_resolver.py MINERU_TOKEN`；
+- 用户已明确要求 OCR 时，也必须走 `memo-ocr`，不要在 cardest 里临时实现 OCR。
 
 ## OCR 之后
 
-- 交给 `memo-mineruocr` 完成识别；
+- 交给 `memo-ocr` 完成识别；
 - 识别结果与原始页面一起盘点结构图和表格；OCR 不替代原图；
 - OCR 成功不等于知识拆解或语法验收；
 - 质量不确定时抽样给用户看，不把 OCR 垃圾直接写卡。
@@ -66,6 +66,6 @@ PDF 用 pypdf 或 PyMuPDF 确认页数；页数未知、页序凭据缺失或不
 ```text
 source: text
 source: image (99 images) → asked OCR route
-source: image → local OCR via memo-mineruocr
-source: image → MinerU via memo-mineruocr
+source: image → local OCR via memo-ocr
+source: image → MinerU via memo-ocr
 ```

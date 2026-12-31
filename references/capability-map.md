@@ -10,7 +10,7 @@
 | 表格 | “这张表做成表格卡”“用 LaTeX 表格” | 图表盘点命中 → `memo-canvas` |
 | 图像重绘 | “这张公式图/化学结构/流程图保留或重画” | 图表盘点命中 → `memo-canvas` |
 | TXT 文件或带媒体导入 | “只给我 TXT”“走 TXT，把图片和音频一起导入，不用 OpenAPI” | MC4 内置 TXT；媒体走官网 APKG 中转 |
-| 扫描件、PDF、图片 OCR | “先 OCR 再制卡”“这份扫描 PDF 转 Markdown” | `memo-mineruocr` |
+| 扫描件、PDF、图片 OCR | “先 OCR 再制卡”“这份扫描 PDF 转 Markdown” | `memo-ocr` |
 | 卡片互链、目录跳转 | “给这两张卡加双向链接”“目录卡指向详情” | `memo-cardlink`（卡跳跳） |
 | Anki 图片挖空迁墨 | “把 Anki 图片挖空卡迁到墨墨” | `memo-ankigo`（迁墨） |
 | 墨墨产品使用问题 | “这个设置在哪”“TXT 怎么导入” | `memo-qahelper` |

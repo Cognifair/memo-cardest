@@ -1,4 +1,4 @@
-# 墨卡大师 Memo-Cardest v4.1.8
+# 墨卡大师 Memo-Cardest v4.1.10
 
 **原样复制到新章节**：保留原卡，无需重复截图看图。确认范围及授权后，逐卡比对正文、媒体和章节归属，交付源卡与副本映射。改稿仍走 G4。见[纯复制流程](references/pure-copy.md)。
 
@@ -8,7 +8,7 @@
 
 **你写一张样卡，它把整份材料按这个口径做完。**
 
-墨墨记忆卡（Markji）的制卡技能：拆知识点、设计题面、写卡片正文、按章节排版，可走官方 OpenAPI 直接写入或交付 UTF-8 TXT。TXT 如需带图片、音频，可用内置的官网 APKG 中转，不用 OpenAPI。扫描件和大 PDF 可以先交给 [Memo-MinerUOCR](https://github.com/Cognifair/memo-mineruocr) 识别成 Markdown，再进入制卡流程。
+墨墨记忆卡（Markji）的制卡技能：拆知识点、设计题面、写卡片正文、按章节排版，可走官方 OpenAPI 直接写入或交付 UTF-8 TXT。TXT 如需带图片、音频，可用内置的官网 APKG 中转，不用 OpenAPI。扫描件和大 PDF 可以先交给 [Memo-OCR](https://github.com/Cognifair/memo-ocr) 识别成 Markdown，再进入制卡流程。
 
 调用名 `$memo-cardest` · [宣传页](https://moka-master.app.workbuddy.host/?sharecode=ZYHGDS4GEB) · [变更记录](CHANGELOG.md)
 
@@ -20,7 +20,7 @@
 
 **逐卡视觉验收**：首稿逐卡截图、实看。修稿后，自动核对整份稿件，只重截有变化或缺图的卡；没看过的卡仍要看。写后全量独立回读并程序比对，完全一致且证据充分时不再截图。见 [G4 规则](references/review-v2.md)。卡面来自经核验的墨墨官网 Web 组件，不等于已在手机或已登录官网验收。
 
-当前截图环境为 Windows、Node.js 24+、Chrome、curl 和 Python。截图工具随技能安装；官网公开渲染资源在运行时获取，不随仓库分发。无可用渲染器或媒体尚未解析时标「未验」，不把自动检查或 API 回读一致当作视觉通过。详见 [TXT](references/txt-visual-gate.md) 和 [API](references/api-visual-gate.md)。
+当前截图环境为 Windows、Node.js 24+、Chrome、curl 和 Python。截图工具随技能安装；首次取证自动下载并验证官网公开组件，资源不随仓库分发。已有快照直接本地自检；可选安装 [Windows 每日刷新](references/auto-update.md#官网渲染组件)。更新失败会提醒，并在重新验证旧版后继续。无可用渲染器或媒体尚未解析时标「未验」，不把自动检查或 API 回读一致当作视觉通过。详见 [TXT](references/txt-visual-gate.md) 和 [API](references/api-visual-gate.md)。
 
 | 你想做什么 | 直接说 | 谁执行 |
 |---|---|---|
@@ -30,7 +30,7 @@
 | 表格 | “这张表做成表格卡” | `memo-canvas` |
 | 图像重绘 | “这张公式图/化学结构/流程图保留或重画” | `memo-canvas` |
 | TXT 文件或带媒体导入 | “只给我 TXT”“走 TXT，把图片和音频一起导入” | MC4 内置 TXT；媒体走官网 APKG 中转 |
-| 扫描件 / PDF OCR | “先 OCR 再制卡” | `memo-mineruocr` |
+| 扫描件 / PDF OCR | “先 OCR 再制卡” | `memo-ocr` |
 | 卡片互链 / 目录跳转 | “给这两张卡加双向链接” | `memo-cardlink`（卡跳跳） |
 | Anki 图片挖空迁墨 | “把 Anki 卡迁到墨墨” | `memo-ankigo`（迁墨） |
 | 墨墨产品使用问题 | “这个设置在哪” | `memo-qahelper` |
@@ -159,7 +159,7 @@ TXT、OpenAPI、官网 Excel 改卡和媒体中转共用一份 `delivery-route.j
 <summary>展开：支链的 clone 命令</summary>
 
 ```text
-git clone https://github.com/Cognifair/memo-mineruocr.git
+git clone https://github.com/Cognifair/memo-ocr.git
 git clone https://github.com/Cognifair/memo-canvas.git
 git clone https://github.com/Cognifair/memo-ankigo.git
 git clone https://github.com/Cognifair/memo-qahelper.git
@@ -423,7 +423,7 @@ memo-cardest/
 <!-- memo-series:begin -->
 | 技能 | 职责 |
 |---|---|
-| [Memo-MinerUOCR](https://github.com/Cognifair/memo-mineruocr) | 扫描件与大 PDF 识别、拆分并合并 Markdown |
+| [Memo-OCR](https://github.com/Cognifair/memo-ocr) | 扫描件与大 PDF 识别、拆分并合并 Markdown |
 | [墨兰迪 Memo-Canvas](https://github.com/Cognifair/memo-canvas) | 表格图片与 LaTeX array 表格制作，扫描图像高清化与忠实重绘 |
 | [迁墨 Memo-AnkiGo](https://github.com/Cognifair/memo-ankigo) | Anki 图片挖空转墨墨原生遮罩 |
 | [Memo-QAhelper](https://github.com/Cognifair/memo-qahelper) | 墨墨记忆卡使用答疑（官方百科与论坛） |

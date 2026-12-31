@@ -27,14 +27,14 @@
   },
   "satellites": [
     {
-      "id": "memo-mineruocr",
-      "name": "Memo-MinerUOCR",
+      "id": "memo-ocr",
+      "name": "Memo-OCR",
       "capability": "扫描件与大 PDF 识别、拆分并合并 Markdown",
       "install_source": "github_public_repository",
-      "repository_url": "https://github.com/Cognifair/memo-mineruocr",
+      "repository_url": "https://github.com/Cognifair/memo-ocr",
       "repository_branch": "main",
       "marketplace_listing": null,
-      "version_url": "https://raw.githubusercontent.com/Cognifair/memo-mineruocr/main/version.json"
+      "version_url": "https://raw.githubusercontent.com/Cognifair/memo-ocr/main/version.json"
     },
     {
       "id": "memo-canvas",

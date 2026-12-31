@@ -398,6 +398,7 @@ def main(args):
         if not done.stdout.strip():
             raise GateError("截图 CLI 无报告：" + done.stderr.strip())
         summary = json.loads(done.stdout)
+        update = summary.get("previewUpdate")
         if candidates and "captureStats" in summary:
             summary["captureStats"].update(source=candidates["source"], source_report=candidates["report"])
         args.report = Path(summary["report"])
@@ -408,7 +409,7 @@ def main(args):
             failed_report, _ = load(args.report)
             need(digest(args.txt.read_bytes()) == txt_sha, "TXT 已变更，不能按旧报告的位置修稿", 2)
             return dict(status="block" if done.returncode == 2 else "unverified",
-                        report=str(args.report), automated=summary.get("verdict"), txt_sha256=txt_sha,
+                        report=str(args.report), preview_update=update, automated=summary.get("verdict"), txt_sha256=txt_sha,
                         capture_stats=summary.get("captureStats"),
                         **capture_triage(failed_report, txt_sha)), 2 if done.returncode == 2 else 3
     report = args.report.resolve()
@@ -422,6 +423,8 @@ def main(args):
                       web_paste=str(paste), web_paste_sha256=paste_sha, client_preview="not_checked")
         if scope:
             result["client_checks_not_checked"] = dict(Counter(c["kind"] for c in scope))
+        if args.command == "capture" and update:
+            result["preview_update"] = update
         if args.command == "capture" and "captureStats" in summary:
             result["capture_stats"] = summary["captureStats"]
         if not legacy:
@@ -501,6 +504,11 @@ def cli():
     if result.get("status") in {"awaiting_visual_review", "pass"}:
         action = ("AI 继续逐卡实看，v2 每批最多 10 张，逐批提交 verify，未齐不交成品。" if code else
                   "继续按用途执行 deliver.py，把 final_message 发到聊天。仅通过 verify 不能交付或上传。")
+        update = result.get("preview_update") or {}
+        if update.get("warning") or update.get("scheduleError"):
+            action = "向用户说明渲染器提醒：" + (update.get("warning") or update["scheduleError"]) + " " + action
+        if update.get("schedule") == "ask":
+            action += " 在聊天中询问一次，不阻塞本批：" + update["question"]
         result = {"next_action": action, **result}
     print(json.dumps(result, ensure_ascii=True))
     return code

@@ -27,4 +27,4 @@ python -B scripts/use_source.py prepare 实际输入.pdf 本地分片目录 --fo
 python -B scripts/use_source.py local 实际输入.pdf 本地识别结果目录 --folio-receipt 判定目录/receipt.json
 ```
 
-text 供直接拆题，保留实际阅读页序；复杂版式仍须抽查。只有选定 OCR 路线才运行对应命令：prepare 仅调用同级 Memo-MinerUOCR 离线准备任务，不提交；后续提交和费用仍按支链授权。local 只调用已配置的本地 mineru CLI；没有引擎就按支链说明处理。不要绕过主技能入口，另把未核序原件交给外部 CLI。独立使用 MinerU 不受此主技能约束。正式识别后需抽查换序边界的题号与续答归属，再切题。
+text 供直接拆题，保留实际阅读页序；复杂版式仍须抽查。只有选定 OCR 路线才运行对应命令：prepare 仅调用同级 Memo-OCR 离线准备任务，不提交；后续提交和费用仍按支链授权。local 只调用已配置的本地 mineru CLI；没有引擎就按支链说明处理。不要绕过主技能入口，另把未核序原件交给外部 CLI。独立使用 MinerU 不受此主技能约束。正式识别后需抽查换序边界的题号与续答归属，再切题。

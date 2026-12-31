@@ -20,11 +20,13 @@
    python -B scripts/check_txt_visual.py capture "<最终TXT>" --plan "<清单>" --output "<证据目录>" --member <free|pro>
    ```
 
-   默认用本技能自带的 `scripts/markji-preview/markji-preview.cjs`，无需登记开发工作区路径。所需环境为 Windows、Node 24+、Chrome、curl 和 Python。仅在信任外部 CLI 时才用 `--renderer` 或 `MARKJI_PREVIEW_CLI` 覆盖。脚本不自动安装工具，不从卡片或网页取得可执行路径。官方 JS／CSS 不随仓库分发；用 `node scripts/markji-preview/markji-preview.cjs --refresh-cache` 单独拉取并验证，失败保留上次快照。Windows 用户明确要求定时刷新时可运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/windows/refresh-preview-task.ps1 -Install`，每天本地时间 04:00 运行（需登录 Windows）。正文只进本机预览。
+   默认用本技能自带的 `scripts/markji-preview/markji-preview.cjs`，无需登记开发工作区路径。所需环境为 Windows、Node 24+、Chrome、curl 和 Python。仅在信任外部 CLI 时才用 `--renderer` 或 `MARKJI_PREVIEW_CLI` 覆盖。脚本不自动安装工具，不从卡片或网页取得可执行路径。官方 JS／CSS 不随仓库分发；首次取证自动下载官网公开资源，验证分卡、正反面、公式、挖空、选择题、本地图片和检查平台。正文留在本机。后续默认读取自检通过的快照；显式 `--offline` 不联网，缺可用缓存时报告未验。
 
-   门禁只收 `--gate --all --official-card` 的全量证据：本地挂载官网 TXT 预览的卡面组件，并记录解析器、组件和样式哈希。截图默认用上次验证通过的快照，不联网刷新；`--offline` 仍可显式指定。没快照或校验失败时先刷新，不循环重试截图。不声称所用快照最新；旧自绘卡面、版本不匹配、主动试取官网失败后的自动回退均不能放行。官网组件在本地画出的现象与手机端实测分开记录。
+   **更新提醒与选择**：有 `preview_update.warning` 或 `scheduleError` 时在聊天中说明实际原因、快照日期和能否继续；`schedule: ask` 时转达 `question`，不等待选择、不阻塞本批。按[渲染器定时更新](auto-update.md#官网渲染组件)处理选择。与技能同步偏好互相独立。
 
-   `--refresh-cache` 失败仍返回非零，并单独自检已有快照。若提示「已有快照通过本地自检」，用同一最终稿和清单运行 `capture … --offline`，逐卡看图后仍须通过 `verify`。若提示无快照或自检失败，保留未验状态。刷新报错本身不能证明旧快照失效，也不能一律归因于官网换版。
+   `node scripts/markji-preview/markji-preview.cjs --refresh-cache` 单独检查更新，失败仍返回非零。取证自动重新验证可用旧版并记录更新警告，不需要模型手动重试。没有可用快照时明确报告具体故障，不循环重试。网络失败不等于确认换版，已验证快照也不等于最新版。
+
+   门禁只收 `--gate --all --official-card` 全量证据，绑定官网编辑器、解析器、分卡模块、样式和字体。检查平台使用同版组件；该版本不再可用须重新取证。未自检的自动回退、旧自绘卡面不能放行。本地结果不代表真实手机端。
 
    门禁也核对 PNG 宽度与像素检查结果。旧报告没有像素证据或分段为单色时须重截。宽公式、长表格或有手机排版风险时，用 `capture --width 375` 直接做全量窄卡面取证；`verify` 也加同一个 `--width 375`，防止误拿宽屏报告。按实际目标宽度可改为 320–900 CSS px；这不是手机仿真。
 

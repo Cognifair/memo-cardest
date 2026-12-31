@@ -107,6 +107,15 @@ def main():
         _, source = get_secret(args.name, args.workspace)
     except (SecretNotFound, ValueError) as exc:
         print(str(exc), file=sys.stderr)
+        if isinstance(exc, SecretNotFound) and args.name.strip().upper() == "MAIMEMO_TOKEN":
+            folder = Path(__file__).resolve().parents[1] / "assets" / "api-key"
+            print("在同一回复中展示手机和电脑两张 API Key 复制教程；缺图时改用对应文字步骤。", file=sys.stderr)
+            for label, filename, steps in (
+                ("手机版", "mobile.png", "我的 → 更多设置 → 实验功能 → 开放 API → 复制"),
+                ("电脑版", "desktop.png", "我的牌库 → 右上角开放 API → 复制 API Key"),
+            ):
+                image = folder / filename
+                print(f"{label}：{image if image.is_file() else steps}", file=sys.stderr)
         return 1
     print(f"{args.name}: found via {source}")
     return 0
